@@ -25,7 +25,7 @@ from web import exactly, integer
 pytest.importorskip("playwright.sync_api", reason="needs playwright")
 from playwright.sync_api import expect
 
-TITLE = "Libbitcoin Server"
+TITLE = "Libbitcoin"
 UNKNOWN_HASH = "ab" * 32
 
 # The hash of the p2kh output script of ReferenceData.EXAMPLE_ADDRESS.
