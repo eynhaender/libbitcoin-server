@@ -15,6 +15,8 @@ Run with:
 """
 
 import json
+import re
+from urllib.parse import urlsplit
 
 import pytest
 import requests
@@ -38,7 +40,6 @@ PAGES = [
     ("/v1/headers", "Blocks", f"Blocks · {TITLE}"),
     ("/v1/fees", "Fees", f"Fees · {TITLE}"),
     ("/v1/miner", "Web Miner", f"Web Miner · {TITLE}"),
-    ("/v1/wallet", "Wallet", f"Wallet · {TITLE}"),
     ("/v1/configuration", "Configuration", f"Configuration · {TITLE}"),
     ("/v1/investigations", "Saved investigations", f"Saved investigations · {TITLE}"),
     ("/v1/unknown", "Page not found", f"Page Not Found · {TITLE}"),
@@ -92,6 +93,14 @@ def test_page_opens(tab, path, heading, title):
     expect(tab.heading(heading)).to_be_visible()
     expect(tab.page).to_have_title(title)
     assert tab.path() == path
+
+
+def test_wallet_opens_empty(tab):
+    """The wallet opens with no accounts, its heading the zero balance."""
+    tab.open("/v1/wallet")
+    expect(tab.page.get_by_role("heading", level=1)).to_have_text(re.compile(r"^0\.00000000 "))
+    expect(tab.page).to_have_title(f"Wallet · {TITLE}")
+    assert tab.path() == "/v1/wallet"
 
 
 def test_root_opens_overview(tab):
@@ -286,7 +295,7 @@ def test_search_address(tab, get):
     expect(tab.page.get_by_text(ReferenceData.EXAMPLE_ADDRESS, exact=True)).to_be_visible()
     assert tab.path() == f"/v1/address/{ADDRESS_SCRIPT_HASH}"
     balance = get(f"/address/{ADDRESS_SCRIPT_HASH}/balance")
-    expect(tab.value("Balance")).to_have_text(f"{balance / 100_000_000:,.8f} btc")
+    expect(tab.value("Confirmed balance")).to_have_text(f"{balance / 100_000_000:,.8f} BTC")
 
 
 @pytest.mark.parametrize("text,heading", [
@@ -363,11 +372,12 @@ def test_bookmark_survives_reload(tab):
 
 def test_miner_waits_for_start(tab):
     """The web miner does not mine, or connect to a pool, until started."""
+    site = urlsplit(tab.base).netloc
     tab.open("/v1/miner")
     expect(tab.page.get_by_role("button", name="Start", exact=True)).to_be_visible()
     expect(tab.value("Accepted")).to_have_text("0")
     tab.page.wait_for_timeout(1000)
-    assert len(tab.sockets) <= 1
+    assert all(urlsplit(url).netloc == site for url in tab.sockets)
 
 
 # Live

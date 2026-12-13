@@ -18,7 +18,7 @@ Integration tests for the client-server interfaces of libbitcoin-server
 | **Sparrow** | TCP + JSON-RPC 2.0 | `test_sparrow.py` | 13 |
 | **Transports** | TCP downgrade, HTTP POST, websocket | `test_transports.py` | 6 |
 | **TLS** (secure bindings) | TLS 1.3, raw ClientHello, `openssl s_client` | `test_tls.py` | 15 |
-| **Web pages** (explorer, dashboard) | headless Chromium | `test_web_native.py`, `test_web_admin.py` | 43 |
+| **Web pages** (explorer, dashboard) | headless Chromium | `test_web_native.py`, `test_web_admin.py` | 44 |
 | **Stratum v1** | TCP/HTTP/websocket + JSON-RPC 1.0 | `test_stratum_v1.py` | 45 |
 | **Robustness** (all services) | raw TCP/HTTP/websocket, misbehaving clients | `test_robustness_*.py`, `test_longrun.py` | 147 |
 | **Stratum v2** | websocket or Noise tcp + binary frames | `test_stratum_v2.py` | 72 |

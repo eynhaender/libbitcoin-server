@@ -29,7 +29,6 @@ VIEWS = [
     ("/v1/mining", "Mining"),
     ("/v1/logs", "Logs"),
     ("/v1/events", "Events"),
-    ("/v1/wallet", "Wallet"),
     ("/v1/metrics", "Metrics"),
 ]
 
@@ -137,7 +136,7 @@ def test_explorer_link(tab, get):
     navigation = tab.page.get_by_role("navigation")
     if urls:
         target = (plain or urls)[0].rstrip("/") + "/v1"
-        expect(navigation.get_by_role("link", name="Explorer")).to_have_attribute("href", target)
+        expect(navigation.get_by_role("link", name="Explore")).to_have_attribute("href", target)
     else:
         expect(navigation.get_by_title("The native site is not advertised")).to_be_visible()
 
