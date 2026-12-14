@@ -31,7 +31,7 @@ const SMALLEST = 0.1;
 const CLEAR = 0.45;
 // The share of its value a tx sends or takes from outside to show it.
 const OUTSIDE = 0.05;
-const STUB = 0.9;
+const STUB = 0.55;
 const RIVAL = 0.45;
 
 export type RiverNodeKind = 'mined' | 'received' | 'sent' | 'moved' | 'pending' | 'conflicting' | 'rival' | 'end';
@@ -266,7 +266,9 @@ export function riverLayout(ledger: WalletLedger, conflicts: readonly WalletConf
   const coinColumn = new Int32Array(outputs).fill(-1);
   const claimed = new Uint8Array(outputs);
   const byValue: number[] = [];
-  for (const tx of order) {
+  // Upwards, as a column is free only above what is placed.
+  const upwards = order.slice().sort((left, right) => steps[left] - steps[right]);
+  for (const tx of upwards) {
     const y = steps[tx];
     let primary = -1;
     for (let input = txs.inStarts[tx]; input < txs.inStarts[tx + 1]; input++) {
@@ -331,6 +333,16 @@ export function riverLayout(ledger: WalletLedger, conflicts: readonly WalletConf
       room[tx] = Math.min(room[tx], clear);
       room[funder] = Math.min(room[funder], clear);
     }
+  // And of the nearest tx of its column.
+  const under = new Int32Array(columns.count).fill(-1);
+  for (const tx of upwards) {
+    const lower = under[txColumn[tx]];
+    under[txColumn[tx]] = tx;
+    if (lower < 0) continue;
+    const clear = CLEAR * (ys[tx] - ys[lower]);
+    room[tx] = Math.min(room[tx], clear);
+    room[lower] = Math.min(room[lower], clear);
+  }
   const status = (tx: number) => ledger.status(ledger.rowOf(tx));
   const below: RiverNode[] = [];
   const above: RiverNode[] = [];
@@ -373,6 +385,8 @@ export function riverLayout(ledger: WalletLedger, conflicts: readonly WalletConf
         to: next,
         b: next,
       });
+      // A rival spender is joined directly, clear of the one of the column.
+      const fork = (next: number) => ({ ...to(next), straight: waits.length > 1 && txColumn[next] !== coinColumn[coin] });
       if (spender >= 0) tubesBelow.push({ ...from, ...to(spender), kind: 'spent', owner: -1 });
       else if (!waiting) {
         const immature = state === 'immature';
@@ -385,9 +399,9 @@ export function riverLayout(ledger: WalletLedger, conflicts: readonly WalletConf
           share: immature ? (ledger.height - (txs.height(tx) ?? 0) + 1) / COINBASE_MATURITY : 1,
         });
         for (const next of waits)
-          tubesAbove.push({ ...from, ax: cx, ay: 0, az: cz, a: -1, ...to(next), kind: tubeKind(next, waits.length > 1), owner: next });
+          tubesAbove.push({ ...from, ax: cx, ay: 0, az: cz, a: -1, ...fork(next), kind: tubeKind(next, waits.length > 1), owner: next });
       } else if (waits.length > 0)
-        for (const next of waits) tubesAbove.push({ ...from, ...to(next), kind: tubeKind(next, waits.length > 1), owner: next });
+        for (const next of waits) tubesAbove.push({ ...from, ...fork(next), kind: tubeKind(next, waits.length > 1), owner: next });
       else {
         const end = y + 0.8 * rise;
         tubesAbove.push({ ...from, bx: cx, by: end, bz: cz, kind: tubeKind(tx, false), owner: tx, to: RIVER_END, b: tx });

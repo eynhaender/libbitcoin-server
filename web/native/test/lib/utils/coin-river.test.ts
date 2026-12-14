@@ -128,3 +128,27 @@ test('coin_river__tubes__identity__coin_and_what_it_reaches', () => {
   expect(is(b, 1, d)).toBe(1);
   expect(is(d, -1, RIVER_OUT)).toBe(1);
 });
+
+test('coin_river__columns__rival_spender__joined_directly', () => {
+  const forks = layout.tubes.filter((tube) => tube.kind === 'conflicting' && tube.ay === 0);
+  const straight = (hash: string) => forks.find((tube) => tube.owner === ledger.txs.find(id(hash)))?.straight;
+  expect(straight('d')).toBe(false);
+  expect(straight('e')).toBe(true);
+});
+
+test('coin_river__columns__later_tx_of_block_lower__column_of_its_coin_kept', () => {
+  // 1c spends 1b within the block and stands above 1d, which spends 1a.
+  const block = [
+    tx({ hash: '1a', height: 10, outputs: [{ index: 0, value: 100 }] }),
+    tx({ hash: '1b', height: 30, position: 1, outputs: [{ index: 0, value: 50 }] }),
+    tx({ hash: '1c', height: 30, position: 2, outputs: [{ index: 0, value: 30 }, { index: 1, value: 20 }], inputs: [coin('1b', 50)] }),
+    tx({ hash: '1d', height: 30, position: 3, outputs: [{ index: 0, value: 90 }], inputs: [coin('1a', 100)] }),
+  ];
+  const entries = walletEntries(block, 100);
+  const placed = riverLayout(entries);
+  const at = (hash: string) => placed.nodes[placed.nodeOf[entries.txs.find(id(hash))]];
+  const made = placed.tubes.filter((tube) => tube.from === entries.txs.find(id('1c')) && tube.coin >= 0);
+  expect(at('1c').y).toBeGreaterThan(at('1d').y);
+  expect([at('1d').x, at('1d').z]).toEqual([at('1a').x, at('1a').z]);
+  expect(made.map((tube) => [tube.cx, tube.cz])).not.toContainEqual([at('1d').x, at('1d').z]);
+});

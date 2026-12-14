@@ -4,14 +4,15 @@ import { mixColor, type Rgb, type ScenePalette } from './template-scene';
 
 // An account's coins drawn in 3D on a 2D canvas: the txs and coins below the
 // plane of the top, the plane with the coins that reach it, then those of the
-// pool above it, each of the two from the farthest slice of depth to the
-// nearest. As the account changes, each tx glides from where it was to where
+// pool above it, each of the two from the farthest slice to the nearest. The
+// depth of a slice is level distance, so that a tx and the coins of its
+// column are in one slice, the coins drawn first. As the account changes, each tx glides from where it was to where
 // it is, a tx confirmed sinking through the plane, its coins with it; a new
 // tx drops in, and what left the account fades where it was.
 
 const NEAR = 0.02;
 const CLOSEST = 0.3;
-const SLICES = 32;
+const SLICES = 96;
 // Tube widths in pixels are powers of the square root of two.
 const WIDTHS = 12;
 const DIM = 0.16;
@@ -24,6 +25,8 @@ const DROP = 3;
 // The least rise of a tube as it leaves or joins its column.
 const BEND = 0.8;
 const LEAN = 0.35;
+// The least radius in pixels of a tx drawn with an edge.
+const EDGED = 2.5;
 
 const SKY: Rgb = [125, 211, 252];
 const EMERALD: Rgb = [110, 231, 183];
@@ -79,6 +82,13 @@ class Stage {
   readonly tubeKeys: Uint16Array;
   readonly tubeOrder: Uint32Array;
   readonly tubeDim: Uint8Array;
+  // What the layout says of each node and tube, as drawn each frame.
+  readonly nodeDepths: Float32Array;
+  readonly nodeKinds: Uint8Array;
+  readonly nodeRadii: Float32Array;
+  readonly tubeKinds: Uint8Array;
+  readonly tubeRadii: Float32Array;
+  readonly tubeStraight: Uint8Array;
   // The tx of each hash.
   readonly txs = new Map<string, number>();
   private found: Map<string, number> | null = null;
@@ -108,6 +118,12 @@ class Stage {
     this.tubeKeys = new Uint16Array(tubes);
     this.tubeOrder = new Uint32Array(tubes);
     this.tubeDim = new Uint8Array(tubes);
+    this.nodeDepths = new Float32Array(nodes);
+    this.nodeKinds = Uint8Array.from(layout.nodes, (node) => NODE_KINDS.indexOf(node.kind));
+    this.nodeRadii = Float32Array.from(layout.nodes, (node) => node.radius);
+    this.tubeKinds = Uint8Array.from(layout.tubes, (tube) => TUBE_KINDS.indexOf(tube.kind));
+    this.tubeRadii = Float32Array.from(layout.tubes, (tube) => tube.radius);
+    this.tubeStraight = Uint8Array.from(layout.tubes, (tube) => (tube.straight ? 1 : 0));
   }
 
   // The tube of what it is.
@@ -164,6 +180,12 @@ export class CoinRiverScene {
   private readonly tubeRuns = new Uint32Array(SLICES * TUBE_STYLES + 1);
   private readonly nodeRuns = new Uint32Array(SLICES * NODE_STYLES + 1);
   private readonly bend = new Float32Array(16);
+  private bent = 0;
+  private readonly point = [0, 0];
+  // The scene without its marks, kept while only the marks change.
+  private readonly still = document.createElement('canvas');
+  private kept = false;
+  private stale = true;
   private lit: ReadonlySet<number> | null = null;
   private selected = -1;
   private hover = -1;
@@ -343,7 +365,7 @@ export class CoinRiverScene {
 
   setSelected(tx: number): void {
     this.selected = tx;
-    this.request();
+    this.request(true);
   }
 
   setPalette(palette: ScenePalette): void {
@@ -381,7 +403,9 @@ export class CoinRiverScene {
     });
   }
 
-  private request(): void {
+  // Draws the next frame: the scene, or only its marks over the scene kept.
+  private request(marks = false): void {
+    if (!marks) this.stale = true;
     if (this.frame) return;
     this.frame = requestAnimationFrame((time) => {
       this.frame = 0;
@@ -449,13 +473,37 @@ export class CoinRiverScene {
     return kind === 'contested' ? ORANGE : kind === 'spending' ? AMBER : this.palette.accent;
   }
 
+  // Screen point and scale (pixels per unit) at a scene point, or 0 behind.
+  private readonly project = (x: number, y: number, z: number): number => {
+    const lens = this.lens;
+    const vx = x - lens[0];
+    const vy = y - lens[1];
+    const vz = z - lens[2];
+    const depth = vx * lens[3] + vy * lens[4] + vz * lens[5];
+    if (depth < NEAR) return 0;
+    const scale = lens[11] / depth;
+    this.point[0] = lens[12] + (vx * lens[6] + vz * lens[7]) * scale;
+    this.point[1] = lens[13] - (vx * lens[8] + vy * lens[9] + vz * lens[10]) * scale;
+    return scale;
+  };
+
   private draw(time: number): void {
-    const { context, camera, palette, stage } = this;
+    const { context, camera, palette, stage, project, point } = this;
     const width = this.canvas.width / this.ratio;
     const height = this.canvas.height / this.ratio;
+    const moving = this.moved > 0;
+    if (stage && !this.stale && this.kept && !moving) {
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.drawImage(this.still, 0, 0);
+      context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+      this.drawMarks(stage, time, width, height);
+      return;
+    }
+
     context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     context.fillStyle = rgba(palette.surface, 1);
     context.fillRect(0, 0, width, height);
+    this.kept = false;
     if (!stage) return;
     const { layout } = stage;
     this.fade = 0;
@@ -484,33 +532,25 @@ export class CoinRiverScene {
     const [rx, rz] = [-fz / across, fx / across];
     const [ux, uy, uz] = [-rz * fy, rz * fx - rx * fz, rx * fy];
     const focal = height * 1.15;
-    const [cx, cy] = [width / 2, height / 2];
-    this.lens = [ex, ey, ez, fx, fy, fz, rx, rz, ux, uy, uz, focal, cx, cy];
-    const point = [0, 0];
+    this.lens = [ex, ey, ez, fx, fy, fz, rx, rz, ux, uy, uz, focal, width / 2, height / 2];
 
-    // Screen point and scale (pixels per unit) at a scene point, or 0 behind.
-    const project = (x: number, y: number, z: number): number => {
-      const [vx, vy, vz] = [x - ex, y - ey, z - ez];
-      const depth = vx * fx + vy * fy + vz * fz;
-      if (depth < NEAR) return 0;
-      const scale = focal / depth;
-      point[0] = cx + (vx * rx + vz * rz) * scale;
-      point[1] = cy - (vx * ux + vy * uy + vz * uz) * scale;
-      return scale;
-    };
-
-    // Sets the screen places of the nodes of a stage.
+    // Sets the screen places of the nodes of a stage and their level
+    // distances from the eye.
+    const [levelX, levelZ] = [fx / across, fz / across];
     const place = (staged: Stage) => {
-      const { nodes } = staged.layout;
-      const { pos, screenX, screenY, screenR, scales } = staged;
-      for (let index = 0; index < nodes.length; index++) {
-        const scale = project(pos[3 * index], pos[3 * index + 1], pos[3 * index + 2]);
-        const radius = scale ? Math.max(0.8, nodes[index].radius * scale) : 0;
-        const seen = radius > 0 && point[0] + radius > 0 && point[0] - radius < width && point[1] + radius > 0 && point[1] - radius < height;
+      const { pos, screenX, screenY, screenR, scales, nodeRadii, nodeDepths } = staged;
+      for (let index = 0; index < nodeRadii.length; index++) {
+        const x = pos[3 * index];
+        const z = pos[3 * index + 2];
+        const scale = project(x, pos[3 * index + 1], z);
+        const radius = scale ? Math.max(0.8, nodeRadii[index] * scale) : 0;
+        const seen =
+          radius > 0 && point[0] + radius > 0 && point[0] - radius < width && point[1] + radius > 0 && point[1] - radius < height;
         screenX[index] = point[0];
         screenY[index] = point[1];
         screenR[index] = seen ? radius : 0;
         scales[index] = scale;
+        nodeDepths[index] = (x - ex) * levelX + (z - ez) * levelZ;
       }
     };
 
@@ -518,8 +558,8 @@ export class CoinRiverScene {
     const ghost = this.fade > 0 ? this.ghost : null;
     const layer = (staged: Stage, above: boolean, alpha: number) => {
       const { nodesBelow, tubesBelow, nodes, tubes } = staged.layout;
-      if (above) this.drawLayer(staged, tubesBelow, tubes.length, nodesBelow, nodes.length, project, point, width, height, flat, alpha);
-      else this.drawLayer(staged, 0, tubesBelow, 0, nodesBelow, project, point, width, height, flat, alpha);
+      if (above) this.drawLayer(staged, tubesBelow, tubes.length, nodesBelow, nodes.length, width, height, flat, alpha, levelX, levelZ);
+      else this.drawLayer(staged, 0, tubesBelow, 0, nodesBelow, width, height, flat, alpha, levelX, levelZ);
     };
     place(stage);
     if (ghost) place(ghost);
@@ -529,54 +569,72 @@ export class CoinRiverScene {
     layer(stage, true, 1);
     if (ghost) layer(ghost, true, this.fade);
     this.drawAxis(layout, project, point);
+
+    // Kept for the frames that change only the marks, once one is asked for.
+    if (!this.stale && !this.moved) {
+      const { still } = this;
+      if (still.width !== this.canvas.width || still.height !== this.canvas.height)
+        [still.width, still.height] = [this.canvas.width, this.canvas.height];
+      const copy = still.getContext('2d');
+      if (copy) {
+        copy.drawImage(this.canvas, 0, 0);
+        this.kept = true;
+      }
+    }
+    this.stale = false;
     this.drawMarks(stage, time, width, height);
   }
 
-  // The tubes and nodes of a layer, the farthest slice of depth first.
+  // The tubes and nodes of a layer, the farthest slice first.
   private drawLayer(
     stage: Stage,
     tubeFrom: number,
     tubeTo: number,
     nodeFrom: number,
     nodeTo: number,
-    project: (x: number, y: number, z: number) => number,
-    point: number[],
     width: number,
     height: number,
     flat: number,
-    alpha: number
+    alpha: number,
+    levelX: number,
+    levelZ: number,
   ): void {
-    const { context, tubeRuns, nodeRuns } = this;
-    const { tubeDepths, tubeScales, tubeKeys, tubeOrder, tubeDim, tube: at8 } = stage;
-    const { screenX, screenY, screenR, scales, nodeKeys, nodeOrder, nodeDim } = stage;
-    const { nodes, tubes } = stage.layout;
-    const focal = this.lens[11];
+    const { context, tubeRuns, nodeRuns, project, point, lens } = this;
+    const { tubeDepths, tubeScales, tubeKeys, tubeOrder, tubeDim, tubeKinds, tubeRadii, tubeStraight, tube: places } = stage;
+    const { screenX, screenY, screenR, nodeDepths, nodeKeys, nodeOrder, nodeDim, nodeKinds } = stage;
+    const [ex, ez] = [lens[0], lens[2]];
 
-    let [nearest, farthest] = [Infinity, 0];
+    let nearest = Infinity;
+    let farthest = -Infinity;
     for (let index = nodeFrom; index < nodeTo; index++) {
-      if (!scales[index]) continue;
-      const depth = focal / scales[index];
-      nearest = Math.min(nearest, depth);
-      farthest = Math.max(farthest, depth);
+      if (!screenR[index]) continue;
+      const depth = nodeDepths[index];
+      if (depth < nearest) nearest = depth;
+      if (depth > farthest) farthest = depth;
     }
     for (let index = tubeFrom; index < tubeTo; index++) {
-      const tube = tubes[index];
-      const o = 8 * index;
-      const [ax, ay, az, bx, by, bz] = [at8[o], at8[o + 1], at8[o + 2], at8[o + 5], at8[o + 6], at8[o + 7]];
-      const scale = tube.straight
-        ? project((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2)
-        : project(at8[o + 3], (ay + by) / 2, at8[o + 4]);
-      const reach = scale * (Math.hypot(bx - ax, by - ay, bz - az) / 2 + tube.radius);
+      const at = 8 * index;
+      const ax = places[at];
+      const ay = places[at + 1];
+      const az = places[at + 2];
+      const bx = places[at + 5];
+      const by = places[at + 6];
+      const bz = places[at + 7];
+      const straight = tubeStraight[index] === 1;
+      const mx = straight ? (ax + bx) / 2 : places[at + 3];
+      const mz = straight ? (az + bz) / 2 : places[at + 4];
+      const scale = project(mx, (ay + by) / 2, mz);
+      const reach = scale * (Math.hypot(bx - ax, by - ay, bz - az) / 2 + tubeRadii[index]);
       const seen = scale > 0 && point[0] + reach > 0 && point[0] - reach < width && point[1] + reach > 0 && point[1] - reach < height;
       tubeScales[index] = seen ? scale : 0;
       if (!seen) continue;
-      tubeDepths[index] = focal / scale;
-      nearest = Math.min(nearest, tubeDepths[index]);
-      farthest = Math.max(farthest, tubeDepths[index]);
+      const depth = (mx - ex) * levelX + (mz - ez) * levelZ;
+      tubeDepths[index] = depth;
+      if (depth < nearest) nearest = depth;
+      if (depth > farthest) farthest = depth;
     }
-    if (farthest === 0) return;
+    if (farthest < nearest) return;
     const share = (SLICES - 1) / Math.max(farthest - nearest, 1e-6);
-    const slice = (depth: number) => Math.max(0, Math.min(SLICES - 1, Math.floor((farthest - depth) * share)));
 
     tubeRuns.fill(0);
     for (let index = tubeFrom; index < tubeTo; index++) {
@@ -585,10 +643,9 @@ export class CoinRiverScene {
         tubeKeys[index] = SKIP;
         continue;
       }
-      const tube = tubes[index];
-      const step = Math.max(0, Math.min(WIDTHS - 1, Math.round(2 * Math.log2(2 * tube.radius * scale))));
-      const style = (TUBE_KINDS.indexOf(tube.kind) * 2 + tubeDim[index]) * WIDTHS + step;
-      const key = slice(tubeDepths[index]) * TUBE_STYLES + style;
+      const step = Math.max(0, Math.min(WIDTHS - 1, Math.round(2 * Math.log2(2 * tubeRadii[index] * scale))));
+      const slice = Math.max(0, Math.min(SLICES - 1, Math.floor((farthest - tubeDepths[index]) * share)));
+      const key = slice * TUBE_STYLES + (tubeKinds[index] * 2 + tubeDim[index]) * WIDTHS + step;
       tubeKeys[index] = key;
       tubeRuns[key + 1]++;
     }
@@ -604,7 +661,8 @@ export class CoinRiverScene {
         nodeKeys[index] = SKIP;
         continue;
       }
-      const key = slice(focal / scales[index]) * NODE_STYLES + NODE_KINDS.indexOf(nodes[index].kind) * 2 + nodeDim[index];
+      const slice = Math.max(0, Math.min(SLICES - 1, Math.floor((farthest - nodeDepths[index]) * share)));
+      const key = slice * NODE_STYLES + nodeKinds[index] * 2 + nodeDim[index];
       nodeKeys[index] = key;
       nodeRuns[key + 1]++;
     }
@@ -616,96 +674,118 @@ export class CoinRiverScene {
 
     context.lineCap = 'round';
     context.lineJoin = 'round';
+    const outline = rgba(this.palette.surface, 0.9);
     for (let at = 0; at < SLICES; at++) {
-      for (let style = 0; style < TUBE_STYLES; style++) {
-        const key = at * TUBE_STYLES + style;
-        const [from, to] = [tubeRuns[key], tubeRuns[key + 1]];
-        if (from === to) continue;
-        const path = new Path2D();
-        for (let run = from; run < to; run++) {
-          const index = tubeOrder[tubeFrom + run];
-          this.trace(path, at8, 8 * index, tubes[index].straight, project, point);
-        }
-        const kind = TUBE_KINDS[Math.floor(style / (2 * WIDTHS))];
-        const dim = Math.floor(style / WIDTHS) % 2 === 1;
-        const wide = 2 ** ((style % WIDTHS) / 2);
-        context.globalAlpha = alpha * (dim ? DIM : 1) * (kind === 'outside' ? 0.5 : 1);
-        context.strokeStyle = this.tubeColor(kind);
-        context.lineWidth = wide;
-        context.stroke(path);
-        if (wide >= 4 && kind !== 'outside') {
-          context.save();
-          context.translate(-0.18 * wide, -0.18 * wide);
-          context.strokeStyle = 'rgba(255,255,255,0.25)';
-          context.lineWidth = 0.28 * wide;
+      if (tubeRuns[at * TUBE_STYLES] !== tubeRuns[(at + 1) * TUBE_STYLES])
+        for (let style = 0; style < TUBE_STYLES; style++) {
+          const key = at * TUBE_STYLES + style;
+          const from = tubeRuns[key];
+          const to = tubeRuns[key + 1];
+          if (from === to) continue;
+          const path = new Path2D();
+          for (let run = from; run < to; run++) {
+            const index = tubeOrder[tubeFrom + run];
+            this.trace(path, places, 8 * index, tubeStraight[index] === 1);
+          }
+          const kind = TUBE_KINDS[Math.floor(style / (2 * WIDTHS))];
+          const dim = Math.floor(style / WIDTHS) % 2 === 1;
+          const wide = 2 ** ((style % WIDTHS) / 2);
+          context.globalAlpha = alpha * (dim ? DIM : 1) * (kind === 'outside' ? 0.5 : 1);
+          context.strokeStyle = this.tubeColor(kind);
+          context.lineWidth = wide;
           context.stroke(path);
-          context.restore();
+          if (wide >= 4 && kind !== 'outside') {
+            context.save();
+            context.translate(-0.18 * wide, -0.18 * wide);
+            context.strokeStyle = 'rgba(255,255,255,0.25)';
+            context.lineWidth = 0.28 * wide;
+            context.stroke(path);
+            context.restore();
+          }
         }
-      }
 
+      if (nodeRuns[at * NODE_STYLES] === nodeRuns[(at + 1) * NODE_STYLES]) continue;
       for (let style = 0; style < NODE_STYLES; style++) {
         const key = at * NODE_STYLES + style;
-        const [from, to] = [nodeRuns[key], nodeRuns[key + 1]];
+        const from = nodeRuns[key];
+        const to = nodeRuns[key + 1];
         if (from === to) continue;
         const kind = NODE_KINDS[style >> 1];
         const color = this.nodeColor(kind);
+        // Those large enough for an edge, the small, and the lights.
         const path = new Path2D();
+        const small = new Path2D();
         const shine = new Path2D();
+        let edged = false;
+        let lit = false;
         for (let run = from; run < to; run++) {
           const index = nodeOrder[nodeFrom + run];
-          const [x, y, radius] = [screenX[index], screenY[index], screenR[index]];
+          const x = screenX[index];
+          const y = screenY[index];
+          const radius = screenR[index];
           if (kind === 'end') {
             path.moveTo(x + radius, y);
             path.ellipse(x, y, radius, Math.max(0.5, radius * flat), 0, 0, 2 * Math.PI);
-          } else if (radius < 1.6) path.rect(x - radius, y - radius, 2 * radius, 2 * radius);
-          else {
+            edged = true;
+          } else if (radius < 1.6) small.rect(x - radius, y - radius, 2 * radius, 2 * radius);
+          else if (radius < EDGED && kind !== 'rival') {
+            small.moveTo(x + radius, y);
+            small.arc(x, y, radius, 0, 2 * Math.PI);
+          } else {
             path.moveTo(x + radius, y);
             path.arc(x, y, radius, 0, 2 * Math.PI);
-            if (radius >= 3.5 && kind !== 'rival') {
-              shine.moveTo(x - 0.05 * radius, y - 0.35 * radius);
-              shine.arc(x - 0.35 * radius, y - 0.35 * radius, 0.3 * radius, 0, 2 * Math.PI);
-            }
+            edged = true;
+            if (radius < 3.5 || kind === 'rival') continue;
+            shine.moveTo(x - 0.05 * radius, y - 0.35 * radius);
+            shine.arc(x - 0.35 * radius, y - 0.35 * radius, 0.3 * radius, 0, 2 * Math.PI);
+            lit = true;
           }
         }
         context.globalAlpha = alpha * (style % 2 === 1 ? DIM : 1);
         const hollow = kind === 'rival' || kind === 'end';
         context.fillStyle = hollow ? rgba(color, kind === 'end' ? 0.35 : 0.15) : rgba(color, 1);
-        context.fill(path);
-        context.lineWidth = hollow ? 1.5 : 1;
-        context.strokeStyle = hollow ? rgba(color, 1) : rgba(this.palette.surface, 0.9);
-        context.stroke(path);
-        context.fillStyle = 'rgba(255,255,255,0.5)';
-        context.fill(shine);
+        context.fill(small);
+        if (edged) {
+          context.fill(path);
+          context.lineWidth = hollow ? 1.5 : 1;
+          context.strokeStyle = hollow ? rgba(color, 1) : outline;
+          context.stroke(path);
+        }
+        if (lit) {
+          context.fillStyle = 'rgba(255,255,255,0.5)';
+          context.fill(shine);
+        }
       }
     }
     context.globalAlpha = 1;
   }
 
+  // Puts the screen place of a scene point in the bend, false if behind.
+  private turn(x: number, y: number, z: number): boolean {
+    if (!this.project(x, y, z)) return false;
+    this.bend[this.bent++] = this.point[0];
+    this.bend[this.bent++] = this.point[1];
+    return true;
+  }
+
   // Adds a tube to a path: from its start up into its column, along it, and
   // out of it to its end.
-  private trace(
-    path: Path2D,
-    places: Float32Array,
-    at: number,
-    straight: boolean,
-    project: (x: number, y: number, z: number) => number,
-    point: number[]
-  ): void {
+  private trace(path: Path2D, places: Float32Array, at: number, straight: boolean): void {
     const buffer = this.bend;
-    let count = 0;
-    const add = (x: number, y: number, z: number): boolean => {
-      if (!project(x, y, z)) return false;
-      buffer[count++] = point[0];
-      buffer[count++] = point[1];
-      return true;
-    };
-    const [ax, ay, az, cx, cz] = [places[at], places[at + 1], places[at + 2], places[at + 3], places[at + 4]];
-    const [bx, by, bz] = [places[at + 5], places[at + 6], places[at + 7]];
+    this.bent = 0;
+    const ax = places[at];
+    const ay = places[at + 1];
+    const az = places[at + 2];
+    const cx = places[at + 3];
+    const cz = places[at + 4];
+    const bx = places[at + 5];
+    const by = places[at + 6];
+    const bz = places[at + 7];
     const leaves = ax !== cx || az !== cz;
     const joins = bx !== cx || bz !== cz;
     const rise = by - ay;
     if (straight || rise <= 0 || (!leaves && !joins)) {
-      if (!add(ax, ay, az) || !add(bx, by, bz)) return;
+      if (!this.turn(ax, ay, az) || !this.turn(bx, by, bz)) return;
       path.moveTo(buffer[0], buffer[1]);
       path.lineTo(buffer[2], buffer[3]);
       return;
@@ -714,10 +794,10 @@ export class CoinRiverScene {
     const bends = (leaves ? 1 : 0) + (joins ? 1 : 0);
     const lean = Math.max(Math.hypot(cx - ax, cz - az), Math.hypot(bx - cx, bz - cz));
     const turn = Math.min(rise / bends, Math.max(BEND, LEAN * lean));
-    if (!add(ax, ay, az)) return;
-    if (leaves && !(add(ax, ay + 0.6 * turn, az) && add(cx, ay + 0.4 * turn, cz) && add(cx, ay + turn, cz))) return;
-    if (joins && !(add(cx, by - turn, cz) && add(cx, by - 0.4 * turn, cz) && add(bx, by - 0.6 * turn, bz))) return;
-    if (!add(bx, by, bz)) return;
+    if (!this.turn(ax, ay, az)) return;
+    if (leaves && !(this.turn(ax, ay + 0.6 * turn, az) && this.turn(cx, ay + 0.4 * turn, cz) && this.turn(cx, ay + turn, cz))) return;
+    if (joins && !(this.turn(cx, by - turn, cz) && this.turn(cx, by - 0.4 * turn, cz) && this.turn(bx, by - 0.6 * turn, bz))) return;
+    if (!this.turn(bx, by, bz)) return;
 
     let next = 2;
     path.moveTo(buffer[0], buffer[1]);
@@ -801,7 +881,7 @@ export class CoinRiverScene {
       if (cap.kind !== 'immature' || radius < 3) continue;
 
       // The share of its maturity, clockwise from the far side.
-      const ring = 1.8 * radius;
+      const ring = 1.35 * radius;
       context.beginPath();
       context.ellipse(point[0], point[1], ring, Math.max(0.6, ring * flat), 0, -Math.PI / 2, (2 * cap.share - 0.5) * Math.PI);
       context.strokeStyle = rgba(color, 1);
@@ -954,7 +1034,7 @@ export class CoinRiverScene {
       const hover = this.pick(x, y);
       if (hover !== this.hover) {
         this.hover = hover;
-        this.request();
+        this.request(true);
       }
       return;
     }
@@ -1012,7 +1092,7 @@ export class CoinRiverScene {
   private readonly pointerLeave = (): void => {
     if (this.hover < 0) return;
     this.hover = -1;
-    this.request();
+    this.request(true);
   };
 
   private readonly contextMenu = (event: MouseEvent): void => {
