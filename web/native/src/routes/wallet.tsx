@@ -1,7 +1,7 @@
 import { ErrorLine } from '@/components/error-notice';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { LiveStatus } from '@/components/live-status';
-import { ChevronDownIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { Link, useNavigate } from 'react-router-dom';
 import { AddressQRCode } from '@/components/qr-code';
 import { CopyButton } from '@/components/copy-button';
@@ -14,6 +14,7 @@ import { useServerConfiguration, useTransactionSizes } from '@/lib/hooks/useBloc
 import { formatTemplateRate } from '@/lib/utils/pool-template';
 import { riverLayout } from '@/lib/utils/coin-river';
 import { CoinRiverView } from '@/components/coin-river-view';
+import { PanelRows, StepButton, type PanelRow } from '@/components/block-viewer';
 import { usePageTitle } from '@/lib/hooks/usePageTitle';
 import { accountPath, addressPath, transactionOutputPath, transactionPath } from '@/lib/utils/routes';
 import { PAGE_LABEL, PAGE_SUBTITLE, PAGE_TITLE, TABLE_FRAME, TABLE_HEADER } from '@/lib/utils/styles';
@@ -938,7 +939,34 @@ function CoinRiver({
   const lit = useMemo(() => (outcome ? new Set(outcome.txs.map((member) => txs.find(member))) : null), [outcome, txs]);
   const found = picked === null ? -1 : txs.find(picked);
   const selected = found >= 0 && layout.nodeOf[found] >= 0 ? found : -1;
-  const entry = selected < 0 ? undefined : entries.entry(entries.rowOf(selected));
+  const row = selected < 0 ? -1 : entries.rowOf(selected);
+  const entry = row < 0 ? undefined : entries.entry(row);
+  // The tx of the nearest row in a direction that is in the view.
+  const step = (by: number) => {
+    for (let next = row + by; row >= 0 && next >= 0 && next < entries.length; next += by)
+      if (layout.nodeOf[entries.txAt(next)] >= 0) return entries.txAt(next);
+    return undefined;
+  };
+  const shownTx = (tx: number) => tx >= 0 && layout.nodeOf[tx] >= 0;
+  // The txs of the account that spend each coin of the tx selected.
+  const spenders = useMemo(() => {
+    const spends = new Map<number, number[]>();
+    if (selected < 0) return spends;
+    const funding = txs.funding();
+    for (let tx = 0; tx < txs.length; tx++)
+      for (let input = txs.inStarts[tx]; input < txs.inStarts[tx + 1]; input++)
+        if (funding[input] === selected && !txs.repeats(tx))
+          spends.set(txs.inIndexes[input], [...(spends.get(txs.inIndexes[input]) ?? []), tx]);
+    return spends;
+  }, [txs, selected]);
+  const amount = (value: number) => `${formatAmount(value, inSatoshis)} ${unit}`;
+  const rows: PanelRow[] = [
+    ['Amount', entry ? `${signed(entry.amount, inSatoshis)} ${unit}` : '—'],
+    ['Status', entry ? STATUS_TEXT[entry.status] : '—'],
+    ['Height', entry && entry.tx.height !== null ? formatInteger(entry.tx.height) : '—'],
+    ['Confirmations', entry ? formatInteger(entry.confirmations) : '—'],
+    ['Time', entry && entry.tx.time > 0 ? formatTimestamp(entry.tx.time) : '—'],
+  ];
   const choice = (label: string, pressed: boolean, onClick: () => void) => (
     <button
       key={label}
@@ -973,40 +1001,127 @@ function CoinRiver({
           )}
         </div>
       )}
-      <CoinRiverView layout={layout} hash={hash} describe={describe} lit={lit} selected={selected} onSelect={select} />
-      <ul className="text-textMuted flex flex-wrap gap-x-4 gap-y-1 text-xs">
-        {RIVER_LEGEND.map(([tone, text]) => (
-          <li key={text} className="flex items-center gap-1.5">
-            <span aria-hidden="true" className={`${tone} h-1.5 w-5 rounded-full`} />
-            {text}
-          </li>
-        ))}
-      </ul>
-      <p className="text-textMuted text-sm">
-        Block height runs up. Each coin is a tube from the tx that made it to the tx that spends it, as wide as its
-        value. Unspent coins reach the plane of the top; the txs of the pool lie above it, and conflicting spends of a
-        coin fork from it. Grey stubs are value from or to outside the account.
-      </p>
-      <p className="border-accent/20 border-t pt-3 text-sm">
-        {entry ? (
-          <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <span className="text-textPrimary font-medium">{txLabel(entry.tx.coinbase, entry.amount)}</span>
-            <Link to={transactionPath(entry.tx.hash)} className="text-accent font-mono hover:underline">
-              {formatHash(entry.tx.hash, 12)}
-            </Link>
-            <span className={`${changeTone(entry.amount)} tabular-nums`}>
-              {signed(entry.amount, inSatoshis)} {unit}
-            </span>
-            <span className="text-textMuted">
-              {STATUS_TEXT[entry.status]}
-              {entry.tx.height !== null &&
-                ` · height ${formatInteger(entry.tx.height)} · ${formatInteger(entry.confirmations)} confirmation${entry.confirmations === 1 ? '' : 's'}`}
-            </span>
-          </span>
-        ) : (
-          <span className="text-textMuted">Click a tx to see it here.</span>
-        )}
-      </p>
+      <div className="flex flex-wrap items-start gap-6">
+        <div className="min-w-0 flex-[999_1_560px] space-y-3">
+          <CoinRiverView layout={layout} hash={hash} describe={describe} lit={lit} selected={selected} onSelect={select} />
+          <ul className="text-textMuted flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            {RIVER_LEGEND.map(([tone, text]) => (
+              <li key={text} className="flex items-center gap-1.5">
+                <span aria-hidden="true" className={`${tone} h-1.5 w-5 rounded-full`} />
+                {text}
+              </li>
+            ))}
+          </ul>
+          <p className="text-textMuted text-sm">
+            Block height runs up. Each coin is a tube from the tx that made it to the tx that spends it, as wide as its
+            value. Unspent coins reach the plane of the top; the txs of the pool lie above it, and conflicting spends
+            of a coin fork from it. Grey stubs are value from or to outside the account.
+          </p>
+        </div>
+
+        <aside className="border-accent/30 bg-surface/80 min-w-0 flex-[1_1_300px] space-y-4 rounded-2xl border p-5">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-accentSecondary text-xs tracking-wide uppercase">Transaction</p>
+              <div className="flex gap-1">
+                <StepButton label="Older transaction" Icon={ChevronLeftIcon} target={step(1)} onSelect={select} />
+                <StepButton label="Newer transaction" Icon={ChevronRightIcon} target={step(-1)} onSelect={select} />
+              </div>
+            </div>
+            {entry ? (
+              <>
+                <p className="text-accent font-mono text-sm">{txLabel(entry.tx.coinbase, entry.amount)}</p>
+                <Link to={transactionPath(entry.tx.hash)} className="text-accent block truncate font-mono text-sm hover:underline">
+                  {formatHash(entry.tx.hash, 12)}
+                </Link>
+              </>
+            ) : (
+              <p className="text-textMuted font-mono text-sm">No transaction</p>
+            )}
+          </div>
+          <PanelRows rows={rows} />
+          <p className="border-accentSecondary/20 text-textMuted border-t pt-3 text-sm">
+            {entry
+              ? `Transaction ${formatInteger(entries.length - row)} of ${formatInteger(entries.length)} of the account, oldest first.`
+              : 'Click a tx to see it and the coins of the account it spends and makes.'}
+          </p>
+
+          {entry && (
+            <>
+              <div className="space-y-1.5">
+                <p className="text-accentSecondary text-xs tracking-wide uppercase">
+                  {formatInteger(entry.tx.inputs.length)} {entry.tx.inputs.length === 1 ? 'coin' : 'coins'} spent
+                </p>
+                <ul className="space-y-1 text-xs">
+                  {entry.tx.inputs.slice(0, 12).map((input) => (
+                    <li key={`${input.hash}:${String(input.index)}`} className="flex items-center justify-between gap-2">
+                      {shownTx(txs.find(input.hash)) ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPicked(input.hash);
+                          }}
+                          className="text-accent truncate font-mono hover:underline"
+                        >
+                          {formatHash(input.hash)}:{input.index}
+                        </button>
+                      ) : (
+                        <Link
+                          to={transactionOutputPath(input.hash, input.index)}
+                          className="text-textPrimary truncate font-mono hover:underline"
+                        >
+                          {formatHash(input.hash)}:{input.index}
+                        </Link>
+                      )}
+                      <span className="text-textMuted shrink-0 tabular-nums">{amount(input.value)}</span>
+                    </li>
+                  ))}
+                </ul>
+                {entry.tx.inputs.length > 12 && (
+                  <p className="text-textMuted text-xs">+ {formatInteger(entry.tx.inputs.length - 12)} more</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-accentSecondary text-xs tracking-wide uppercase">
+                  {formatInteger(entry.tx.outputs.length)} {entry.tx.outputs.length === 1 ? 'coin' : 'coins'} made
+                </p>
+                <ul className="space-y-1 text-xs">
+                  {entry.tx.outputs.slice(0, 12).map((output) => (
+                    <li key={output.index} className="flex items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Link
+                          to={transactionOutputPath(entry.tx.hash, output.index)}
+                          className="text-textPrimary font-mono hover:underline"
+                        >
+                          #{output.index}
+                        </Link>
+                        {(spenders.get(output.index) ?? []).filter(shownTx).map((spender) => (
+                          <button
+                            key={spender}
+                            type="button"
+                            onClick={() => {
+                              select(spender);
+                            }}
+                            className="text-accent truncate font-mono hover:underline"
+                          >
+                            → {formatHash(txs.hash(spender))}
+                          </button>
+                        ))}
+                        {!spenders.has(output.index) && <span className="text-textMuted">unspent</span>}
+                      </span>
+                      <span className="text-textMuted shrink-0 tabular-nums">{amount(output.value)}</span>
+                    </li>
+                  ))}
+                </ul>
+                {entry.tx.outputs.length > 12 && (
+                  <p className="text-textMuted text-xs">+ {formatInteger(entry.tx.outputs.length - 12)} more</p>
+                )}
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }
