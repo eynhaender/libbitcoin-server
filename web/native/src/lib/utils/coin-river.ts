@@ -24,14 +24,16 @@ const SUB = 0.5;
 // The share of the log of the blocks between two txs added to their step.
 const GAP = 0.35;
 const ASPECT = 1.6;
-const WIDEST = 0.32;
+const WIDEST = 0.2;
 const THINNEST = 0.05;
-const NODE = 1.3;
+const NODE = 1.2;
 const SMALLEST = 0.1;
 const CLEAR = 0.45;
 // The share of its value a tx sends or takes from outside to show it.
 const OUTSIDE = 0.05;
-const STUB = 0.55;
+const STUB = 0.4;
+// The width of a stub, of the width of a coin of its value.
+const OUTER = 0.4;
 const RIVAL = 0.45;
 
 export type RiverNodeKind = 'mined' | 'received' | 'sent' | 'moved' | 'pending' | 'conflicting' | 'rival' | 'end';
@@ -420,7 +422,7 @@ export function riverLayout(ledger: WalletLedger, conflicts: readonly WalletConf
         bx: x,
         by: y + sign * 0.45 * Math.min(scale, rise, STUB),
         bz: z + sign * STUB * RIVER_PITCH,
-        radius: width(value),
+        radius: Math.max(THINNEST, OUTER * width(value)),
         kind: 'outside',
         owner,
         straight: true,

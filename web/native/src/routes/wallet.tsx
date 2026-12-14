@@ -1015,7 +1015,8 @@ function CoinRiver({
           <p className="text-textMuted text-sm">
             Block height runs up. Each coin is a tube from the tx that made it to the tx that spends it, as wide as its
             value. Unspent coins reach the plane of the top; the txs of the pool lie above it, and conflicting spends
-            of a coin fork from it. Grey stubs are value from or to outside the account.
+            of a coin fork from it. Short grey stubs are value from outside the account (down and back) or to outside
+            it (up and forward).
           </p>
         </div>
 

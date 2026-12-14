@@ -694,7 +694,7 @@ export class CoinRiverScene {
           const kind = TUBE_KINDS[Math.floor(style / (2 * WIDTHS))];
           const dim = Math.floor(style / WIDTHS) % 2 === 1;
           const wide = 2 ** ((style % WIDTHS) / 2);
-          context.globalAlpha = alpha * (dim ? DIM : 1) * (kind === 'outside' ? 0.5 : 1);
+          context.globalAlpha = alpha * (dim ? DIM : 1) * (kind === 'outside' ? 0.4 : 1);
           const round = wide >= 4 && kind !== 'outside';
           // An edge, for a tube to stand out from those behind it.
           if (round && !dim) {
