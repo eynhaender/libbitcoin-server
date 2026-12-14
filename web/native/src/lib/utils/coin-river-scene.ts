@@ -675,6 +675,8 @@ export class CoinRiverScene {
     context.lineCap = 'round';
     context.lineJoin = 'round';
     const outline = rgba(this.palette.surface, 0.9);
+    const edge = rgba(this.palette.surface, 0.7);
+    const shade = rgba(this.palette.surface, 0.28);
     for (let at = 0; at < SLICES; at++) {
       if (tubeRuns[at * TUBE_STYLES] !== tubeRuns[(at + 1) * TUBE_STYLES])
         for (let style = 0; style < TUBE_STYLES; style++) {
@@ -691,12 +693,23 @@ export class CoinRiverScene {
           const dim = Math.floor(style / WIDTHS) % 2 === 1;
           const wide = 2 ** ((style % WIDTHS) / 2);
           context.globalAlpha = alpha * (dim ? DIM : 1) * (kind === 'outside' ? 0.5 : 1);
+          const round = wide >= 4 && kind !== 'outside';
+          // An edge, for a tube to stand out from those behind it.
+          if (round && !dim) {
+            context.strokeStyle = edge;
+            context.lineWidth = wide + 2;
+            context.stroke(path);
+          }
           context.strokeStyle = this.tubeColor(kind);
           context.lineWidth = wide;
           context.stroke(path);
-          if (wide >= 4 && kind !== 'outside') {
+          if (round) {
             context.save();
-            context.translate(-0.18 * wide, -0.18 * wide);
+            context.translate(0.22 * wide, 0.22 * wide);
+            context.strokeStyle = shade;
+            context.lineWidth = 0.5 * wide;
+            context.stroke(path);
+            context.translate(-0.4 * wide, -0.4 * wide);
             context.strokeStyle = 'rgba(255,255,255,0.25)';
             context.lineWidth = 0.28 * wide;
             context.stroke(path);
