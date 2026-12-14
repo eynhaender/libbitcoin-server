@@ -523,6 +523,9 @@
     <None Include="..\..\..\..\web\native\src\components\branch-notice.tsx">
       <Filter>web\native\src\components</Filter>
     </None>
+    <None Include="..\..\..\..\web\native\src\components\coin-river-view.tsx">
+      <Filter>web\native\src\components</Filter>
+    </None>
     <None Include="..\..\..\..\web\native\src\components\command-palette.tsx">
       <Filter>web\native\src\components</Filter>
     </None>
@@ -730,6 +733,12 @@
     <None Include="..\..\..\..\web\native\src\lib\utils\clipboard.ts">
       <Filter>web\native\src\lib\utils</Filter>
     </None>
+    <None Include="..\..\..\..\web\native\src\lib\utils\coin-river-scene.ts">
+      <Filter>web\native\src\lib\utils</Filter>
+    </None>
+    <None Include="..\..\..\..\web\native\src\lib\utils\coin-river.ts">
+      <Filter>web\native\src\lib\utils</Filter>
+    </None>
     <None Include="..\..\..\..\web\native\src\lib\utils\coinbase.ts">
       <Filter>web\native\src\lib\utils</Filter>
     </None>
@@ -905,6 +914,9 @@
       <Filter>web\native\test\lib\utils</Filter>
     </None>
     <None Include="..\..\..\..\web\native\test\lib\utils\block-line.test.ts">
+      <Filter>web\native\test\lib\utils</Filter>
+    </None>
+    <None Include="..\..\..\..\web\native\test\lib\utils\coin-river.test.ts">
       <Filter>web\native\test\lib\utils</Filter>
     </None>
     <None Include="..\..\..\..\web\native\test\lib\utils\coinbase.test.ts">

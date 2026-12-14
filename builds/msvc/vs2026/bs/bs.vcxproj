@@ -237,6 +237,7 @@
     <None Include="..\..\..\..\web\native\src\components\block-validation-inspector.tsx" />
     <None Include="..\..\..\..\web\native\src\components\block-viewer.tsx" />
     <None Include="..\..\..\..\web\native\src\components\branch-notice.tsx" />
+    <None Include="..\..\..\..\web\native\src\components\coin-river-view.tsx" />
     <None Include="..\..\..\..\web\native\src\components\command-palette.tsx" />
     <None Include="..\..\..\..\web\native\src\components\copy-button.tsx" />
     <None Include="..\..\..\..\web\native\src\components\error-notice.tsx" />
@@ -306,6 +307,8 @@
     <None Include="..\..\..\..\web\native\src\lib\utils\address.ts" />
     <None Include="..\..\..\..\web\native\src\lib\utils\block-line.ts" />
     <None Include="..\..\..\..\web\native\src\lib\utils\clipboard.ts" />
+    <None Include="..\..\..\..\web\native\src\lib\utils\coin-river-scene.ts" />
+    <None Include="..\..\..\..\web\native\src\lib\utils\coin-river.ts" />
     <None Include="..\..\..\..\web\native\src\lib\utils\coinbase.ts" />
     <None Include="..\..\..\..\web\native\src\lib\utils\dialog.ts" />
     <None Include="..\..\..\..\web\native\src\lib\utils\format.ts" />
@@ -365,6 +368,7 @@
     <None Include="..\..\..\..\web\native\test\lib\request-pool.test.ts" />
     <None Include="..\..\..\..\web\native\test\lib\utils\address.test.ts" />
     <None Include="..\..\..\..\web\native\test\lib\utils\block-line.test.ts" />
+    <None Include="..\..\..\..\web\native\test\lib\utils\coin-river.test.ts" />
     <None Include="..\..\..\..\web\native\test\lib\utils\coinbase.test.ts" />
     <None Include="..\..\..\..\web\native\test\lib\utils\format.test.ts" />
     <None Include="..\..\..\..\web\native\test\lib\utils\miner.test.ts" />

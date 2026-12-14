@@ -9,9 +9,11 @@ import { RelativeTime } from '@/components/relative-time';
 import { Spinner } from '@/components/spinner';
 import { useAccountFeed, type AccountLoad, type BalanceStatus } from '@/app/account-feed';
 import { type TransactionSizes } from '@/lib/api/client';
-import { formatTimestamp } from '@/lib/utils/format';
+import { formatHash, formatInteger, formatTimestamp } from '@/lib/utils/format';
 import { useServerConfiguration, useTransactionSizes } from '@/lib/hooks/useBlockchainData';
 import { formatTemplateRate } from '@/lib/utils/pool-template';
+import { riverLayout } from '@/lib/utils/coin-river';
+import { CoinRiverView } from '@/components/coin-river-view';
 import { usePageTitle } from '@/lib/hooks/usePageTitle';
 import { accountPath, addressPath, transactionOutputPath, transactionPath } from '@/lib/utils/routes';
 import { PAGE_LABEL, PAGE_SUBTITLE, PAGE_TITLE, TABLE_FRAME, TABLE_HEADER } from '@/lib/utils/styles';
@@ -598,6 +600,18 @@ export function AccountCard({
                 </Rollup>
               )}
 
+              {entries.length > 0 && (
+                <Rollup title="Coins in 3D" closed>
+                  <CoinRiver
+                    entries={entries}
+                    conflicts={conflicts}
+                    outcomes={outcomes}
+                    held={held}
+                    unit={shown}
+                    inSatoshis={inSatoshis}
+                  />
+                </Rollup>
+              )}
 
               <Rollup
                 title={`${entries.length.toLocaleString()} Transaction${entries.length === 1 ? '' : 's'}`}
@@ -633,9 +647,20 @@ export function AccountCard({
   );
 }
 
-// A section under a heading that opens and closes it, open at first.
-function Rollup({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-  const [open, setOpen] = useState(true);
+// A section under a heading that opens and closes it, open at first unless
+// closed.
+function Rollup({
+  title,
+  action,
+  closed = false,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  closed?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(!closed);
   return (
     <div>
       <div className="mb-3 flex items-center justify-between gap-4">
@@ -861,6 +886,130 @@ const OUTCOME_TEXT: Record<OutcomeName, string> = {
 };
 
 const outcomeLabel = (names: readonly OutcomeName[]) => names.map((name) => OUTCOME_TEXT[name]).join(' · ');
+
+const RIVER_LEGEND: [string, string][] = [
+  ['bg-accent', 'Unspent coin'],
+  ['bg-accent/45', 'Spent coin'],
+  ['bg-amber-300', 'Unconfirmed'],
+  ['bg-orange-400', 'Conflicting'],
+  ['bg-sky-300', 'Mined'],
+  ['bg-emerald-300', 'Received'],
+  ['bg-violet-300', 'Sent'],
+];
+
+const txLabel = (coinbase: boolean, amount: number) =>
+  coinbase ? 'Mined' : amount > 0 ? 'Received' : amount < 0 ? 'Sent' : 'Moved';
+
+// The coins of an account in 3D, the txs that confirm in an outcome lit,
+// above the tx selected.
+function CoinRiver({
+  entries,
+  conflicts,
+  outcomes,
+  held,
+  unit,
+  inSatoshis,
+}: {
+  entries: WalletLedger;
+  conflicts: readonly WalletConflict[];
+  outcomes: readonly WalletOutcome[];
+  held: number;
+  unit: string;
+  inSatoshis: boolean;
+}) {
+  const { txs } = entries;
+  const layout = useMemo(() => riverLayout(entries, conflicts), [entries, conflicts]);
+  const [shown, setShown] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const hash = useCallback((tx: number) => txs.hash(tx), [txs]);
+  const describe = useCallback(
+    (tx: number) =>
+      `${txLabel(txs.coinbases[tx] !== 0, txs.amounts[tx])} ${signed(txs.amounts[tx], inSatoshis)} ${unit} · ${formatHash(txs.hash(tx))}`,
+    [txs, inSatoshis, unit]
+  );
+  const select = useCallback(
+    (tx: number) => {
+      setPicked(tx < 0 ? null : txs.hash(tx));
+    },
+    [txs]
+  );
+
+  const outcome = outcomes.find((candidate) => candidate.kinds.join() === shown);
+  const lit = useMemo(() => (outcome ? new Set(outcome.txs.map((member) => txs.find(member))) : null), [outcome, txs]);
+  const found = picked === null ? -1 : txs.find(picked);
+  const selected = found >= 0 && layout.nodeOf[found] >= 0 ? found : -1;
+  const entry = selected < 0 ? undefined : entries.entry(entries.rowOf(selected));
+  const choice = (label: string, pressed: boolean, onClick: () => void) => (
+    <button
+      key={label}
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={`rounded-md border px-3 py-2 font-medium tabular-nums ${
+        pressed
+          ? 'border-accent/40 bg-accentSecondary/20 text-accent'
+          : 'border-accent/30 text-textMuted hover:text-accent hover:bg-accentSecondary/10'
+      }`}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="space-y-3">
+      {outcomes.length > 1 && (
+        <div className="flex flex-wrap gap-2 text-sm" aria-label="Outcome shown">
+          {choice('All pending', outcome === undefined, () => {
+            setShown(null);
+          })}
+          {outcomes.map((candidate) =>
+            choice(
+              `${outcomeLabel(outcomeNames(candidate, conflicts.length > 0))} ${formatAmount(held + candidate.value, inSatoshis)}`,
+              candidate === outcome,
+              () => {
+                setShown(candidate.kinds.join());
+              }
+            )
+          )}
+        </div>
+      )}
+      <CoinRiverView layout={layout} hash={hash} describe={describe} lit={lit} selected={selected} onSelect={select} />
+      <ul className="text-textMuted flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        {RIVER_LEGEND.map(([tone, text]) => (
+          <li key={text} className="flex items-center gap-1.5">
+            <span aria-hidden="true" className={`${tone} h-1.5 w-5 rounded-full`} />
+            {text}
+          </li>
+        ))}
+      </ul>
+      <p className="text-textMuted text-sm">
+        Block height runs up. Each coin is a tube from the tx that made it to the tx that spends it, as wide as its
+        value. Unspent coins reach the plane of the top; the txs of the pool lie above it, and conflicting spends of a
+        coin fork from it. Grey stubs are value from or to outside the account.
+      </p>
+      <p className="border-accent/20 border-t pt-3 text-sm">
+        {entry ? (
+          <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <span className="text-textPrimary font-medium">{txLabel(entry.tx.coinbase, entry.amount)}</span>
+            <Link to={transactionPath(entry.tx.hash)} className="text-accent font-mono hover:underline">
+              {formatHash(entry.tx.hash, 12)}
+            </Link>
+            <span className={`${changeTone(entry.amount)} tabular-nums`}>
+              {signed(entry.amount, inSatoshis)} {unit}
+            </span>
+            <span className="text-textMuted">
+              {STATUS_TEXT[entry.status]}
+              {entry.tx.height !== null &&
+                ` · height ${formatInteger(entry.tx.height)} · ${formatInteger(entry.confirmations)} confirmation${entry.confirmations === 1 ? '' : 's'}`}
+            </span>
+          </span>
+        ) : (
+          <span className="text-textMuted">Click a tx to see it here.</span>
+        )}
+      </p>
+    </div>
+  );
+}
 
 // The txs of an account, most recent first, a page at a time.
 function TransactionList({
