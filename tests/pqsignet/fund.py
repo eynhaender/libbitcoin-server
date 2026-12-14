@@ -35,7 +35,12 @@ def fund(root: str, directory: str, count: int, each: int) -> None:
         miner = file.read().strip()
     reward = lib.bx("fetch-block-tx", "--height", source, 0)
     coin = lib.bx("get-hash", stdin=reward)
-    value = int(re.search(r'"outputs":\[\{"value":(\d+)', reward).group(1))
+    value, paid = re.search(r'"outputs":\[\{"value":(\d+),"script":"([^"]*)"',
+                            reward).groups()
+    value, script = int(value), lib.script("wpkh", miner, "")
+    if paid != script:
+        raise SystemExit(f"the reward of height {source} pays {paid}, the "
+                         f"miner key in {root}/keys pays {script}")
 
     os.makedirs(directory, exist_ok=True)
     existing = len(glob.glob(os.path.join(directory, "bot-*")))
@@ -46,7 +51,7 @@ def fund(root: str, directory: str, count: int, each: int) -> None:
         outputs += ["--output", f"{bot.new()}:{each}"]
 
     change = value - count * each - lib.FEE
-    outputs += ["--output", f"{lib.script('wpkh', miner, '')}:{change}"]
+    outputs += ["--output", f"{script}:{change}"]
     tx = lib.bx("tx-encode", "--version", 2, "--input", f"{coin}:0", *outputs)
     print(lib.bx("send-tx", lib.sign("wpkh", miner, "", 0, value, tx)))
     with open(funded, "w", encoding="ascii") as file:
