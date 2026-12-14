@@ -8,11 +8,11 @@ Integration tests for the client-server interfaces of libbitcoin-server
 | Interface | Protocol | Test file | Tests |
 |-----------|----------|-----------|------:|
 | **Smoke** (any network) | HTTP pages, heights, node log | `test_smoke.py` | 10 |
-| **Native REST** | HTTP + JSON | `test_native.py` | 79 |
+| **Native REST** | HTTP + JSON | `test_native.py` | 62 |
 | **Esplora REST** | HTTP + JSON, websocket | `test_esplora.py` | 49 |
 | **bitcoind REST** | HTTP + JSON/hex/binary | `test_bitcoind_rest.py` | 15 |
-| **bitcoind RPC** | HTTP + JSON-RPC | `test_bitcoind_rpc.py` | 38 |
-| **btcd** | websocket/HTTP + JSON-RPC 1.0 | `test_btcd_rpc.py` | 43 |
+| **bitcoind RPC** | HTTP + JSON-RPC | `test_bitcoind_rpc.py` | 40 |
+| **btcd** | websocket/HTTP + JSON-RPC 1.0 | `test_btcd_rpc.py` | 44 |
 | **Electrum** | TCP + JSON-RPC 2.0 | `test_electrum.py` | 34 |
 | **Electrum subscriptions** | TCP + notifications | `test_electrum_subscriptions.py` | 2 |
 | **Sparrow** | TCP + JSON-RPC 2.0 | `test_sparrow.py` | 13 |
@@ -21,7 +21,7 @@ Integration tests for the client-server interfaces of libbitcoin-server
 | **Web pages** (explorer, dashboard) | headless Chromium | `test_web_native.py`, `test_web_admin.py` | 43 |
 | **Stratum v1** | TCP/HTTP/websocket + JSON-RPC 1.0 | `test_stratum_v1.py` | 45 |
 | **Robustness** (all services) | raw TCP/HTTP/websocket, misbehaving clients | `test_robustness_*.py`, `test_longrun.py` | 147 |
-| **Stratum v2** | websocket or Noise tcp + binary frames | `test_stratum_v2.py` | 72 |
+| **Stratum v2** | websocket or Noise tcp + binary frames | `test_stratum_v2.py` | 67 |
 | **Stratum v2 Noise** (no server) | fixed-key handshake and transport vectors | `test_sv2_noise.py` | 13 |
 | **Statsd** (metrics push) | UDP datagrams of statsd lines | `test_statsd.py` | 14 |
 | **Accounting** (mining feed) | WebSocket push of mining pool events | `test_accounting.py` | 29 |
