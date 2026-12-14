@@ -27,6 +27,8 @@ const BEND = 0.8;
 const LEAN = 0.35;
 // The least radius in pixels of a tx drawn with an edge.
 const EDGED = 2.5;
+// The share of its color within a wide tube or a bead.
+const CORE = 30;
 
 const SKY: Rgb = [125, 211, 252];
 const EMERALD: Rgb = [110, 231, 183];
@@ -448,23 +450,24 @@ export class CoinRiverScene {
     }
   }
 
-  private tubeColor(kind: RiverTubeKind): string {
+  // The color of a tube, mixed into the surface by a share of it.
+  private tubeColor(kind: RiverTubeKind, share = 100): string {
     const { accent, surface, muted } = this.palette;
     switch (kind) {
       case 'spent': {
-        return mixColor(accent, surface, 45);
+        return mixColor(accent, surface, (45 * share) / 100);
       }
       case 'unspent': {
-        return rgba(accent, 1);
+        return mixColor(accent, surface, share);
       }
       case 'pending': {
-        return rgba(AMBER, 1);
+        return mixColor(AMBER, surface, share);
       }
       case 'conflicting': {
-        return rgba(ORANGE, 1);
+        return mixColor(ORANGE, surface, share);
       }
       default: {
-        return rgba(muted, 1);
+        return mixColor(muted, surface, share);
       }
     }
   }
@@ -676,7 +679,6 @@ export class CoinRiverScene {
     context.lineJoin = 'round';
     const outline = rgba(this.palette.surface, 0.9);
     const edge = rgba(this.palette.surface, 0.7);
-    const shade = rgba(this.palette.surface, 0.28);
     for (let at = 0; at < SLICES; at++) {
       if (tubeRuns[at * TUBE_STYLES] !== tubeRuns[(at + 1) * TUBE_STYLES])
         for (let style = 0; style < TUBE_STYLES; style++) {
@@ -703,17 +705,11 @@ export class CoinRiverScene {
           context.strokeStyle = this.tubeColor(kind);
           context.lineWidth = wide;
           context.stroke(path);
+          // A wide tube is a dark channel within its walls.
           if (round) {
-            context.save();
-            context.translate(0.22 * wide, 0.22 * wide);
-            context.strokeStyle = shade;
-            context.lineWidth = 0.5 * wide;
+            context.strokeStyle = this.tubeColor(kind, CORE);
+            context.lineWidth = wide - 3;
             context.stroke(path);
-            context.translate(-0.4 * wide, -0.4 * wide);
-            context.strokeStyle = 'rgba(255,255,255,0.25)';
-            context.lineWidth = 0.28 * wide;
-            context.stroke(path);
-            context.restore();
           }
         }
 
@@ -728,9 +724,7 @@ export class CoinRiverScene {
         // Those large enough for an edge, the small, and the lights.
         const path = new Path2D();
         const small = new Path2D();
-        const shine = new Path2D();
         let edged = false;
-        let lit = false;
         for (let run = from; run < to; run++) {
           const index = nodeOrder[nodeFrom + run];
           const x = screenX[index];
@@ -748,25 +742,24 @@ export class CoinRiverScene {
             path.moveTo(x + radius, y);
             path.arc(x, y, radius, 0, 2 * Math.PI);
             edged = true;
-            if (radius < 3.5 || kind === 'rival') continue;
-            shine.moveTo(x - 0.05 * radius, y - 0.35 * radius);
-            shine.arc(x - 0.35 * radius, y - 0.35 * radius, 0.3 * radius, 0, 2 * Math.PI);
-            lit = true;
           }
         }
         context.globalAlpha = alpha * (style % 2 === 1 ? DIM : 1);
         const hollow = kind === 'rival' || kind === 'end';
         context.fillStyle = hollow ? rgba(color, kind === 'end' ? 0.35 : 0.15) : rgba(color, 1);
         context.fill(small);
+        // A bead is dark within a ring of its color, edged from what lies behind.
         if (edged) {
+          if (!hollow) {
+            context.lineWidth = 3.5;
+            context.strokeStyle = outline;
+            context.stroke(path);
+            context.fillStyle = mixColor(color, this.palette.surface, CORE);
+          }
           context.fill(path);
-          context.lineWidth = hollow ? 1.5 : 1;
-          context.strokeStyle = hollow ? rgba(color, 1) : outline;
+          context.lineWidth = 1.5;
+          context.strokeStyle = rgba(color, 1);
           context.stroke(path);
-        }
-        if (lit) {
-          context.fillStyle = 'rgba(255,255,255,0.5)';
-          context.fill(shine);
         }
       }
     }
