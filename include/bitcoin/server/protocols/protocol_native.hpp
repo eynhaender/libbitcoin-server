@@ -260,6 +260,8 @@ protected:
         bool stop) NOEXCEPT;
     void handle_get_fees(const code& ec, interface::fees,
         uint8_t version, uint8_t media) NOEXCEPT;
+    void handle_get_fees_recommended(const code& ec,
+        interface::fees_recommended, uint8_t version, uint8_t media) NOEXCEPT;
 
     void handle_get_headers(const code& ec, interface::headers,
         uint8_t version, uint8_t media) NOEXCEPT;
@@ -588,6 +590,10 @@ private:
     void complete_projection(const code& ec,
         const node::pool_blocks_cptr& blocks, const fees_ptr& fees,
         const gate_t::ptr& gate) NOEXCEPT;
+    void handle_fees_recommended(const code& ec,
+        const node::pool_blocks_cptr& blocks, const gate_t::ptr& gate) NOEXCEPT;
+    void complete_fees_recommended(const code& ec,
+        const node::pool_blocks_cptr& blocks, const gate_t::ptr& gate) NOEXCEPT;
 
     void complete_get_tx_details(const code& ec,
         const node::pool_states_cptr& states, const database::tx_link& link,

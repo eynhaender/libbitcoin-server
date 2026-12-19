@@ -107,6 +107,22 @@ void protocol_esplora::handle_get_fee_estimates(const code& ec,
     next_estimate(zero, emplace_shared<system::json::object>(), gate());
 }
 
+void protocol_esplora::handle_get_fees_recommended(const code& ec,
+    interface::fees_recommended, uint8_t media) NOEXCEPT
+{
+    if (stopped(ec))
+        return;
+
+    if (media != json)
+    {
+        send_not_acceptable();
+        return;
+    }
+
+    get_projection(recommended_blocks,
+        BIND(handle_fees_recommended, _1, _2, gate()));
+}
+
 // Completion handlers.
 // ----------------------------------------------------------------------------
 
@@ -295,6 +311,55 @@ void protocol_esplora::complete_estimate(const code& ec, uint64_t fee,
             fee / sats_per_vkbyte_to_sats_per_vbyte;
 
     next_estimate(add1(index), estimates, gate);
+}
+
+void protocol_esplora::handle_fees_recommended(const code& ec,
+    const node::pool_blocks_cptr& blocks, const gate_t::ptr& gate) NOEXCEPT
+{
+    POST(complete_fees_recommended, ec, blocks, gate);
+}
+
+// Rates are whole sat per virtual byte (mempool.space).
+void protocol_esplora::complete_fees_recommended(const code& ec,
+    const node::pool_blocks_cptr& blocks, const gate_t::ptr&) NOEXCEPT
+{
+    BC_ASSERT(stranded());
+
+    if (stopped())
+        return;
+
+    // Projection is not implemented with relay disabled, and is otherwise
+    // unavailable until the pool opens.
+    if (ec == node::error::estimate_disabled)
+    {
+        send_not_implemented();
+        return;
+    }
+
+    if (ec == node::error::estimate_premature)
+    {
+        send_service_unavailable();
+        return;
+    }
+
+    if (ec)
+    {
+        send_internal_server_error(ec);
+        return;
+    }
+
+    constexpr uint64_t per_vbyte = 1'000;
+    const auto minimum = node_settings().pool.minimum_fee_rate_();
+    const auto fees = to_recommended_fees(*blocks, minimum, per_vbyte);
+
+    send_json(object
+    {
+        { "fastestFee", fees.fastest / per_vbyte },
+        { "halfHourFee", fees.half_hour / per_vbyte },
+        { "hourFee", fees.hour / per_vbyte },
+        { "economyFee", fees.economy / per_vbyte },
+        { "minimumFee", fees.minimum / per_vbyte }
+    });
 }
 
 BC_POP_WARNING()

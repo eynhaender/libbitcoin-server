@@ -735,4 +735,47 @@ BC_AUTO_TEST_CASE(parsers__esplora_target__fee_estimates_extra_segment__extra_se
     BC_REQUIRE_EQUAL(esplora_target(out, "/fee-estimates/extra"), server::error::extra_segment);
 }
 
+// v1/fees/recommended
+
+BC_AUTO_TEST_CASE(parsers__esplora_target__fees_recommended__expected)
+{
+    request_t request{};
+    BC_REQUIRE(!esplora_target(request, "/v1/fees/recommended"));
+    BC_REQUIRE_EQUAL(request.method, "fees_recommended");
+
+    const auto& object = std::get<object_t>(request.params.value());
+    BC_REQUIRE_EQUAL(object.size(), 1u);
+    BC_REQUIRE_EQUAL(std::get<uint8_t>(object.at("media").value()), json);
+}
+
+BC_AUTO_TEST_CASE(parsers__esplora_target__v1_no_component__missing_component)
+{
+    request_t out{};
+    BC_REQUIRE_EQUAL(esplora_target(out, "/v1"), server::error::missing_component);
+}
+
+BC_AUTO_TEST_CASE(parsers__esplora_target__v1_invalid_component__invalid_component)
+{
+    request_t out{};
+    BC_REQUIRE_EQUAL(esplora_target(out, "/v1/bogus/recommended"), server::error::invalid_component);
+}
+
+BC_AUTO_TEST_CASE(parsers__esplora_target__v1_fees_no_subcomponent__missing_component)
+{
+    request_t out{};
+    BC_REQUIRE_EQUAL(esplora_target(out, "/v1/fees"), server::error::missing_component);
+}
+
+BC_AUTO_TEST_CASE(parsers__esplora_target__v1_fees_invalid_subcomponent__invalid_subcomponent)
+{
+    request_t out{};
+    BC_REQUIRE_EQUAL(esplora_target(out, "/v1/fees/precise"), server::error::invalid_subcomponent);
+}
+
+BC_AUTO_TEST_CASE(parsers__esplora_target__fees_recommended_extra_segment__extra_segment)
+{
+    request_t out{};
+    BC_REQUIRE_EQUAL(esplora_target(out, "/v1/fees/recommended/extra"), server::error::extra_segment);
+}
+
 BC_AUTO_TEST_SUITE_END()

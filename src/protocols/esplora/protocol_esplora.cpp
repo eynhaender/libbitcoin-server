@@ -86,6 +86,7 @@ void protocol_esplora::start() NOEXCEPT
     SUBSCRIBE_ESPLORA(handle_get_mempool_txids, _1, _2, _3);
     SUBSCRIBE_ESPLORA(handle_get_mempool_recent, _1, _2, _3);
     SUBSCRIBE_ESPLORA(handle_get_fee_estimates, _1, _2, _3);
+    SUBSCRIBE_ESPLORA(handle_get_fees_recommended, _1, _2, _3);
     protocol_http::start();
 }
 

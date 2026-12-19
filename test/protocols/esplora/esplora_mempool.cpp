@@ -66,6 +66,19 @@ BC_AUTO_TEST_CASE(esplora__fee_estimates__extra_segment__not_found)
     BC_REQUIRE_EQUAL(status, http::status::not_found);
 }
 
+// v1/fees/recommended
+// ----------------------------------------------------------------------------
+
+BC_AUTO_TEST_CASE(esplora__fees_recommended__closed_pool__service_unavailable)
+{
+    BC_REQUIRE_EQUAL(get_status("/v1/fees/recommended"), http::status::service_unavailable);
+}
+
+BC_AUTO_TEST_CASE(esplora__fees_recommended__extra_segment__not_found)
+{
+    BC_REQUIRE_EQUAL(get_status("/v1/fees/recommended/extra"), http::status::not_found);
+}
+
 // txs/package
 // ----------------------------------------------------------------------------
 
@@ -274,6 +287,11 @@ BC_AUTO_TEST_CASE(esplora__mempool_txids__relay_disabled__not_implemented)
     BC_REQUIRE_EQUAL(get_status("/mempool/txids"), http::status::not_implemented);
 }
 
+BC_AUTO_TEST_CASE(esplora__fees_recommended__relay_disabled__not_implemented)
+{
+    BC_REQUIRE_EQUAL(get_status("/v1/fees/recommended"), http::status::not_implemented);
+}
+
 BC_AUTO_TEST_SUITE_END()
 
 BC_FIXTURE_TEST_SUITE(esplora_estimate_tests, esplora_submit_setup_fixture)
@@ -287,6 +305,20 @@ BC_AUTO_TEST_CASE(esplora__fee_estimates__minimum_fee_rate__satoshis_per_vbyte)
     BC_REQUIRE_EQUAL(response.as_object().size(), 28u);
     BC_REQUIRE_EQUAL(response.at("1").as_double(), 1'526.0 / 1'000.0);
     BC_REQUIRE_EQUAL(response.at("1008").as_double(), 1'526.0 / 1'000.0);
+}
+
+BC_AUTO_TEST_CASE(esplora__fees_recommended__empty_pool__minimum_ceilinged)
+{
+    config_.node.pool.minimum_fee_rate = 0.0000152587890625;
+
+    const auto response = get_json("/v1/fees/recommended");
+    BC_REQUIRE(response.is_object());
+    BC_REQUIRE_EQUAL(response.as_object().size(), 5u);
+    BC_REQUIRE_EQUAL(response.at("fastestFee").as_int64(), 2);
+    BC_REQUIRE_EQUAL(response.at("halfHourFee").as_int64(), 2);
+    BC_REQUIRE_EQUAL(response.at("hourFee").as_int64(), 2);
+    BC_REQUIRE_EQUAL(response.at("economyFee").as_int64(), 2);
+    BC_REQUIRE_EQUAL(response.at("minimumFee").as_int64(), 2);
 }
 
 BC_AUTO_TEST_SUITE_END()
@@ -318,6 +350,99 @@ BC_AUTO_TEST_CASE(esplora__to_fee_summary__rates__totals_and_histogram)
     BC_REQUIRE_EQUAL(summary.vsize, 410u);
     BC_REQUIRE_EQUAL(summary.fee, 1250u);
     BC_REQUIRE(summary.histogram == to_fee_histogram(rates, 100));
+}
+
+BC_AUTO_TEST_SUITE_END()
+
+// to_recommended_fees
+
+BC_AUTO_TEST_SUITE(esplora_recommended_tests)
+
+using take_t = system::pool::algorithm::take_t;
+
+BC_AUTO_TEST_CASE(esplora__to_recommended_fees__no_blocks__ceilinged_minimum)
+{
+    const auto fees = to_recommended_fees({}, 100, 1'000);
+    BC_REQUIRE_EQUAL(fees.fastest, 1'000u);
+    BC_REQUIRE_EQUAL(fees.half_hour, 1'000u);
+    BC_REQUIRE_EQUAL(fees.hour, 1'000u);
+    BC_REQUIRE_EQUAL(fees.economy, 1'000u);
+    BC_REQUIRE_EQUAL(fees.minimum, 1'000u);
+}
+
+BC_AUTO_TEST_CASE(esplora__to_recommended_fees__no_blocks_unit_increment__minimum)
+{
+    const auto fees = to_recommended_fees({}, 100, 1);
+    BC_REQUIRE_EQUAL(fees.fastest, 100u);
+    BC_REQUIRE_EQUAL(fees.minimum, 100u);
+}
+
+BC_AUTO_TEST_CASE(esplora__to_recommended_fees__half_block__minimum)
+{
+    const node::pool_blocks blocks{ { take_t{ 50'000, 2'000'000 } } };
+    const auto fees = to_recommended_fees(blocks, 100, 1);
+    BC_REQUIRE_EQUAL(fees.fastest, 100u);
+}
+
+BC_AUTO_TEST_CASE(esplora__to_recommended_fees__median_below_minimum__minimum)
+{
+    const node::pool_blocks blocks{ { take_t{ 50, 4'000'000 } } };
+    const auto fees = to_recommended_fees(blocks, 100, 1);
+    BC_REQUIRE_EQUAL(fees.fastest, 100u);
+}
+
+BC_AUTO_TEST_CASE(esplora__to_recommended_fees__full_blocks__means_of_medians)
+{
+    const node::pool_blocks blocks
+    {
+        { take_t{ 10'000, 4'000'000 } },
+        { take_t{ 5'000, 4'000'000 } },
+        { take_t{ 2'000, 4'000'000 } },
+        { take_t{ 1'000, 4'000'000 } }
+    };
+
+    const auto fees = to_recommended_fees(blocks, 100, 1'000);
+    BC_REQUIRE_EQUAL(fees.fastest, 10'000u);
+    BC_REQUIRE_EQUAL(fees.half_hour, 8'000u);
+    BC_REQUIRE_EQUAL(fees.hour, 5'000u);
+    BC_REQUIRE_EQUAL(fees.economy, 2'000u);
+    BC_REQUIRE_EQUAL(fees.minimum, 1'000u);
+}
+
+BC_AUTO_TEST_CASE(esplora__to_recommended_fees__partial_last_block__discounted)
+{
+    const node::pool_blocks blocks{ { take_t{ 4'000, 3'000'000 } } };
+    const auto fees = to_recommended_fees(blocks, 100, 1'000);
+    BC_REQUIRE_EQUAL(fees.fastest, 2'000u);
+    BC_REQUIRE_EQUAL(fees.half_hour, 1'000u);
+    BC_REQUIRE_EQUAL(fees.hour, 1'000u);
+    BC_REQUIRE_EQUAL(fees.economy, 1'000u);
+}
+
+BC_AUTO_TEST_CASE(esplora__to_recommended_fees__weighted_median__heaviest_rate)
+{
+    const node::pool_blocks blocks
+    {
+        { take_t{ 9'000, 1'000'000 }, take_t{ 1'000, 3'000'000 } }
+    };
+
+    const auto fees = to_recommended_fees(blocks, 100, 1);
+    BC_REQUIRE_EQUAL(fees.fastest, 1'000u);
+}
+
+BC_AUTO_TEST_CASE(esplora__to_recommended_fees__rising_rates__not_rising_by_priority)
+{
+    const node::pool_blocks blocks
+    {
+        { take_t{ 2'000, 4'000'000 } },
+        { take_t{ 6'000, 4'000'000 } }
+    };
+
+    const auto fees = to_recommended_fees(blocks, 100, 1'000);
+    BC_REQUIRE_EQUAL(fees.fastest, 4'000u);
+    BC_REQUIRE_EQUAL(fees.half_hour, 4'000u);
+    BC_REQUIRE_EQUAL(fees.hour, 1'000u);
+    BC_REQUIRE_EQUAL(fees.economy, 1'000u);
 }
 
 BC_AUTO_TEST_SUITE_END()

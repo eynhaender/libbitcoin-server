@@ -206,6 +206,8 @@ protected:
         uint8_t media) NOEXCEPT;
     void handle_get_fee_estimates(const code& ec, interface::fee_estimates,
         uint8_t media) NOEXCEPT;
+    void handle_get_fees_recommended(const code& ec,
+        interface::fees_recommended, uint8_t media) NOEXCEPT;
 
 private:
     using media_type = network::http::media_type;
@@ -355,6 +357,10 @@ private:
         const estimates_ptr& estimates, const gate_t::ptr& gate) NOEXCEPT;
     void complete_estimate(const code& ec, uint64_t fee, size_t index,
         const estimates_ptr& estimates, const gate_t::ptr& gate) NOEXCEPT;
+    void handle_fees_recommended(const code& ec,
+        const node::pool_blocks_cptr& blocks, const gate_t::ptr& gate) NOEXCEPT;
+    void complete_fees_recommended(const code& ec,
+        const node::pool_blocks_cptr& blocks, const gate_t::ptr& gate) NOEXCEPT;
     // These are thread safe.
     const options_t& options_;
     std::atomic_bool stopping_{};

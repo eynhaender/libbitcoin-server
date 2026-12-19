@@ -54,6 +54,25 @@ BCS_API fee_summary to_fee_summary(database::fee_rates rates,
 BCS_API std::vector<fee_histogram> to_projection_histograms(
     const node::pool_blocks& blocks, size_t bin) NOEXCEPT;
 
+/// Recommended fee rates (satoshis per virtual kilobyte), by priority.
+struct recommended_fees
+{
+    uint64_t fastest{};
+    uint64_t half_hour{};
+    uint64_t hour{};
+    uint64_t economy{};
+    uint64_t minimum{};
+};
+
+/// The projected blocks read by to_recommended_fees.
+constexpr size_t recommended_blocks = 4;
+
+/// Rates for the first three projected blocks from their median rates, in
+/// multiples of increment, not below minimum and not rising as priority falls
+/// (mempool.space).
+BCS_API recommended_fees to_recommended_fees(const node::pool_blocks& blocks,
+    uint64_t minimum, uint64_t increment) NOEXCEPT;
+
 /// Fee histogram with bins growing by a tenth, partial omitted (electrumx).
 BCS_API fee_histogram to_compact_fee_histogram(
     const database::fee_rates& rates, size_t bin) NOEXCEPT;

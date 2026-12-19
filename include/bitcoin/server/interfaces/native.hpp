@@ -88,6 +88,7 @@ struct native_methods
         method<"template_txs_details", uint8_t, uint8_t, uint32_t>{ "version", "media", "height" },
         method<"template_subscribe", uint8_t, uint8_t, optional<false>>{ "version", "media", "stop" },
         method<"fees", uint8_t, uint8_t>{ "version", "media" },
+        method<"fees_recommended", uint8_t, uint8_t>{ "version", "media" },
 
         method<"headers", uint8_t, uint8_t>{ "version", "media" },
         method<"headers_confirmed", uint8_t, uint8_t>{ "version", "media" },
@@ -167,18 +168,19 @@ struct native_methods
     using template_txs_details = at<46>;
     using template_subscribe = at<47>;
     using fees = at<48>;
+    using fees_recommended = at<49>;
 
-    using headers = at<49>;
-    using headers_confirmed = at<50>;
-    using headers_candidate = at<51>;
-    using headers_top = at<52>;
+    using headers = at<50>;
+    using headers_confirmed = at<51>;
+    using headers_candidate = at<52>;
+    using headers_top = at<53>;
 
-    using txs = at<53>;
-    using txs_details = at<54>;
-    using txs_confirmed = at<55>;
-    using txs_confirmed_details = at<56>;
-    using txs_unconfirmed = at<57>;
-    using txs_unconfirmed_details = at<58>;
+    using txs = at<54>;
+    using txs_details = at<55>;
+    using txs_confirmed = at<56>;
+    using txs_confirmed_details = at<57>;
+    using txs_unconfirmed = at<58>;
+    using txs_unconfirmed_details = at<59>;
 };
 
 /// ?format=data|text|json (via query string).
@@ -285,6 +287,7 @@ struct native_methods
 /// /v1/template/subscribe {height of each replaced template}
 
 /// /v1/fees {1}
+/// /v1/fees/recommended {1}
 
 /// /v1/headers {all headers, not implemented}
 /// /v1/headers/confirmed {not implemented}

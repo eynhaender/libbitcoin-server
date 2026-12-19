@@ -333,6 +333,16 @@ BC_AUTO_TEST_CASE(native__fees__data__not_acceptable)
     BC_REQUIRE_EQUAL(get_status("/v1/fees?format=data"), http::status::not_acceptable);
 }
 
+BC_AUTO_TEST_CASE(native__fees_recommended__relay_disabled__not_implemented)
+{
+    BC_REQUIRE_EQUAL(get_status("/v1/fees/recommended?format=json"), status::not_implemented);
+}
+
+BC_AUTO_TEST_CASE(native__fees_recommended__text__not_acceptable)
+{
+    BC_REQUIRE_EQUAL(get_status("/v1/fees/recommended?format=text"), http::status::not_acceptable);
+}
+
 // template
 // ----------------------------------------------------------------------------
 
@@ -371,6 +381,11 @@ BC_AUTO_TEST_CASE(native__ws_fees__closed_pool__service_unavailable)
     BC_REQUIRE(ws_get_text("/v1/fees").starts_with("Service Unavailable"));
 }
 
+BC_AUTO_TEST_CASE(native__fees_recommended__closed_pool__service_unavailable)
+{
+    BC_REQUIRE_EQUAL(get_status("/v1/fees/recommended?format=json"), status::service_unavailable);
+}
+
 BC_AUTO_TEST_CASE(native__template__closed_pool__service_unavailable)
 {
     BC_REQUIRE_EQUAL(get_status("/v1/template/10?format=json"), status::service_unavailable);
@@ -401,6 +416,22 @@ BC_AUTO_TEST_CASE(native__fees__empty_pool__zeros)
     BC_REQUIRE_EQUAL(estimates.at("basic").as_object().size(), 5u);
     BC_REQUIRE(estimates.at("economical").as_object().contains("1"));
     BC_REQUIRE(estimates.at("economical").as_object().contains("144"));
+}
+
+BC_AUTO_TEST_CASE(native__fees_recommended__empty_pool__minimum)
+{
+    config_.node.pool.minimum_fee_rate = 0.0000152587890625;
+
+    const auto response = get_json("/v1/fees/recommended?format=json");
+    BC_REQUIRE(response.is_object());
+
+    const auto& object = response.as_object();
+    BC_REQUIRE_EQUAL(object.size(), 5u);
+    BC_REQUIRE_EQUAL(object.at("fastest").as_double(), 1'526.0 / 1'000.0);
+    BC_REQUIRE_EQUAL(object.at("half_hour").as_double(), 1'526.0 / 1'000.0);
+    BC_REQUIRE_EQUAL(object.at("hour").as_double(), 1'526.0 / 1'000.0);
+    BC_REQUIRE_EQUAL(object.at("economy").as_double(), 1'526.0 / 1'000.0);
+    BC_REQUIRE_EQUAL(object.at("minimum").as_double(), 1'526.0 / 1'000.0);
 }
 
 BC_AUTO_TEST_CASE(native__ws_fees__empty_pool__json)

@@ -61,7 +61,8 @@ struct esplora_methods
         method<"mempool_txids", uint8_t>{ "media" },
         method<"mempool_recent", uint8_t>{ "media" },
 
-        method<"fee_estimates", uint8_t>{ "media" }
+        method<"fee_estimates", uint8_t>{ "media" },
+        method<"fees_recommended", uint8_t>{ "media" }
     };
 
     template <typename... Args>
@@ -103,6 +104,7 @@ struct esplora_methods
     using mempool_recent = at<25>;
 
     using fee_estimates = at<26>;
+    using fees_recommended = at<27>;
 };
 
 /// media is implied by the target (there is no format query string).
@@ -152,6 +154,7 @@ struct esplora_methods
 /// /mempool/recent {10}
 
 /// /fee-estimates {1}
+/// /v1/fees/recommended {1, mempool.space}
 
 } // namespace interface
 } // namespace server

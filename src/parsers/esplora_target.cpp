@@ -419,6 +419,23 @@ code esplora_target(request_t& out, const std::string_view& path) NOEXCEPT
         set_media(params, json);
         method = "fee_estimates";
     }
+    else if (target == "v1")
+    {
+        if (segment == segments.size())
+            return error::missing_component;
+
+        if (segments[segment++] != "fees")
+            return error::invalid_component;
+
+        if (segment == segments.size())
+            return error::missing_component;
+
+        if (segments[segment++] != "recommended")
+            return error::invalid_subcomponent;
+
+        set_media(params, json);
+        method = "fees_recommended";
+    }
     else
     {
         return error::invalid_target;
