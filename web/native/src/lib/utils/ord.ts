@@ -1,7 +1,8 @@
-// Ord inscriptions of taproot script path spends and runestones of outputs.
+// Inscription envelopes of taproot script path spends, of ord and of other
+// protocols, and runestones of outputs.
 
-// OP_0 OP_IF and a push of "ord" open an inscription envelope.
-const ENVELOPE = [0x00, 0x63, 0x03, 0x6f, 0x72, 0x64] as const;
+// OP_0 OP_IF opens an envelope; a push of "ord" makes it an ord inscription.
+const ORD = [0x03, 0x6f, 0x72, 0x64] as const;
 const OP_0 = 0x00;
 const OP_PUSHDATA1 = 0x4c;
 const OP_PUSHDATA2 = 0x4d;
@@ -9,17 +10,28 @@ const OP_PUSHDATA4 = 0x4e;
 const OP_1NEGATE = 0x4f;
 const OP_1 = 0x51;
 const OP_16 = 0x60;
+const OP_IF = 0x63;
 const OP_ENDIF = 0x68;
 const ANNEX = '50';
 const CONTROL_BASE = 33;
 const CONTROL_NODE = 32;
 const HASH_SIZE = 32;
+const FIELD_BYTES = 32;
+const MIME = /^[a-z]+\/[\w.+-]+(;.*)?$/iu;
 
 /** Bodies are kept to this many bytes. */
 export const INSCRIPTION_LIMIT = 100_000;
 
 const CONTENT_TYPE_TAG = 1;
 const DELEGATE_TAG = 11;
+
+/** The protocol and header fields of an envelope other than ord. */
+export interface Envelope {
+  /** The first push, where it is text. */
+  protocol?: string;
+  /** The pushes before the content type, as text or hex. */
+  fields: string[];
+}
 
 export interface Inscription {
   contentType?: string;
@@ -29,11 +41,13 @@ export interface Inscription {
   cropped: boolean;
   /** The tx of the inscription whose content this one shows. */
   delegate?: string;
+  envelope?: Envelope;
 }
 
-/** The inscriptions of one content type within an input. */
+/** The inscriptions of one protocol and content type within an input. */
 export interface InscriptionGroup {
   contentType?: string;
+  envelope?: Envelope;
   count: number;
   size: number;
   /** The protocol named by a JSON body, such as BRC-20. */
@@ -67,9 +81,9 @@ export function tapscript(witness: readonly string[] | undefined): string | unde
   return stack.at(-2);
 }
 
-/** Whether a tapscript holds an inscription envelope. */
+/** Whether a tapscript holds an envelope, of ord or of another protocol. */
 export function isInscription(script: string | undefined): boolean {
-  return script?.includes(bytesToHex(Uint8Array.from(ENVELOPE))) ?? false;
+  return script !== undefined && envelopeStarts(hexToBytes(script)).length > 0;
 }
 
 // The data of the push at a position and the position after it.
@@ -88,7 +102,78 @@ function readPush(raw: Uint8Array, at: number): [Uint8Array, number] {
   return [raw.subarray(start, start + size), start + size];
 }
 
-// The inscription of the envelope whose fields begin at a position.
+// The position after the op at a position.
+function skipOp(raw: Uint8Array, at: number): number {
+  const code = raw[at];
+  return code > OP_0 && code <= OP_PUSHDATA4 ? readPush(raw, at)[1] : at + 1;
+}
+
+// The positions after each OP_0 OP_IF among the ops of a script.
+function envelopeStarts(raw: Uint8Array): number[] {
+  const starts: number[] = [];
+  try {
+    for (let at = 0; at < raw.length; at = skipOp(raw, at))
+      if (raw[at] === OP_0 && raw[at + 1] === OP_IF) starts.push(at + 2);
+  } catch {
+    // A push past the end of the script ends its ops.
+  }
+  return starts;
+}
+
+// The text of a push, undefined where it is not printable UTF-8.
+function printable(bytes: Uint8Array): string | undefined {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return /^[^\p{Cc}]+$/u.test(text) ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// A header push as text, or as hex shortened to FIELD_BYTES.
+function fieldText(bytes: Uint8Array): string {
+  if (bytes.length === 0) return '(empty)';
+  const more = bytes.length > FIELD_BYTES ? '…' : '';
+  return printable(bytes) ?? `0x${bytesToHex(bytes.subarray(0, FIELD_BYTES))}${more}`;
+}
+
+// The body of the pushes, kept to INSCRIPTION_LIMIT bytes.
+function joinBody(chunks: readonly Uint8Array[]): Pick<Inscription, 'body' | 'length' | 'cropped'> {
+  const length = chunks.reduce((total, chunk) => total + chunk.length, 0);
+  const body = new Uint8Array(Math.min(length, INSCRIPTION_LIMIT));
+  chunks.reduce((offset, chunk) => {
+    if (offset < body.length) body.set(chunk.subarray(0, body.length - offset), offset);
+    return offset + chunk.length;
+  }, 0);
+  return { body, length, cropped: length > INSCRIPTION_LIMIT };
+}
+
+// The envelope of another protocol whose pushes begin at a position: its
+// protocol, header fields, then a push of a content type and the body.
+function readEnvelope(raw: Uint8Array, at: number): Inscription | undefined {
+  try {
+    const pushes: Uint8Array[] = [];
+    let position = at;
+    while (position < raw.length && raw[position] !== OP_ENDIF) {
+      const [data, next] = readPush(raw, position);
+      pushes.push(data);
+      position = next;
+    }
+    const protocol = pushes.length > 0 ? printable(pushes[0]) : undefined;
+    const header = protocol === undefined ? pushes : pushes.slice(1);
+    const type = header.findIndex((data) => MIME.test(printable(data) ?? ''));
+    const fields = type < 0 ? header : header.slice(0, type);
+    return {
+      ...joinBody(type < 0 ? [] : header.slice(type + 1)),
+      contentType: type < 0 ? undefined : printable(header[type]),
+      envelope: { protocol, fields: fields.map(fieldText) },
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+// The inscription of the ord envelope whose fields begin at a position.
 function readInscription(raw: Uint8Array, at: number): Inscription | undefined {
   try {
     const fields: Array<[number, Uint8Array]> = [];
@@ -106,20 +191,12 @@ function readInscription(raw: Uint8Array, at: number): Inscription | undefined {
       chunks.push(chunk);
       position = next;
     }
-    const length = chunks.reduce((total, chunk) => total + chunk.length, 0);
-    const body = new Uint8Array(Math.min(length, INSCRIPTION_LIMIT));
-    chunks.reduce((offset, chunk) => {
-      if (offset < body.length) body.set(chunk.subarray(0, body.length - offset), offset);
-      return offset + chunk.length;
-    }, 0);
     const field = (tag: number) => fields.find(([key]) => key === tag)?.[1];
     const type = field(CONTENT_TYPE_TAG);
     const delegate = field(DELEGATE_TAG);
     return {
+      ...joinBody(chunks),
       contentType: type && new TextDecoder().decode(type),
-      body,
-      length,
-      cropped: length > INSCRIPTION_LIMIT,
       delegate: delegate && delegate.length >= HASH_SIZE
         ? bytesToHex(delegate.slice(0, HASH_SIZE).reverse())
         : undefined,
@@ -129,26 +206,24 @@ function readInscription(raw: Uint8Array, at: number): Inscription | undefined {
   }
 }
 
-/** The inscriptions of a tapscript, in script order. */
+/** The inscriptions of a tapscript, ord and other envelopes, in script order. */
 export function decodeInscriptions(script: string): Inscription[] {
   const raw = hexToBytes(script);
-  const inscriptions: Inscription[] = [];
-  for (let at = 0; at + ENVELOPE.length <= raw.length; at += 1) {
-    if (ENVELOPE.every((byte, offset) => raw[at + offset] === byte)) {
-      const inscription = readInscription(raw, at + ENVELOPE.length);
-      if (inscription) inscriptions.push(inscription);
-    }
-  }
-  return inscriptions;
+  return envelopeStarts(raw).flatMap((at) => {
+    const ord = ORD.every((byte, offset) => raw[at + offset] === byte);
+    const inscription = ord ? readInscription(raw, at + ORD.length) : readEnvelope(raw, at);
+    return inscription ? [inscription] : [];
+  });
 }
 
-/** Inscriptions grouped by content type, with the first text or JSON body. */
+/** Inscriptions grouped by protocol and content type, with the first text or JSON body. */
 export function groupInscriptions(inscriptions: readonly Inscription[]): InscriptionGroup[] {
-  const groups = new Map<string | undefined, InscriptionGroup>();
+  const groups = new Map<string, InscriptionGroup>();
   for (const inscription of inscriptions) {
-    const type = inscription.contentType;
-    const group = groups.get(type) ?? { contentType: type, count: 0, size: 0 };
-    groups.set(type, group);
+    const { contentType: type, envelope } = inscription;
+    const key = `${envelope ? `envelope ${envelope.protocol ?? ''}` : 'ord'} ${type ?? ''}`;
+    const group = groups.get(key) ?? { contentType: type, envelope, count: 0, size: 0 };
+    groups.set(key, group);
     group.count += 1;
     group.size += inscription.length;
     group.delegate ??= inscription.delegate;

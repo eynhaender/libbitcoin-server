@@ -31,19 +31,22 @@ export function OrdBadge({ label, shown, onToggle }: { label: string; shown: boo
   );
 }
 
-/** The inscriptions of a tapscript, by content type. */
+/** The inscriptions of a tapscript, by protocol and content type. */
 export function InscriptionData({ script }: { script: string }) {
   const groups = groupInscriptions(decodeInscriptions(script));
   if (groups.length === 0) return <ErrorLine />;
   return (
     <div className="mt-2 space-y-2 text-xs">
       {groups.map((group) => (
-        <div key={group.contentType ?? ''} className="space-y-1">
+        <div key={`${group.envelope?.protocol ?? ''} ${group.contentType ?? ''}`} className="space-y-1">
           <div className="flex flex-wrap items-center gap-1">
-            <span className={BADGE}>
-              {group.count > 1 ? `${String(group.count)} ` : ''}
-              {group.tag ?? group.contentType ?? 'Unknown'}
-            </span>
+            {group.envelope && <span className={BADGE}>{group.envelope.protocol ?? 'Unknown protocol'}</span>}
+            {(group.tag ?? group.contentType ?? !group.envelope) && (
+              <span className={BADGE}>
+                {group.count > 1 ? `${String(group.count)} ` : ''}
+                {group.tag ?? group.contentType ?? 'Unknown'}
+              </span>
+            )}
             {group.size > 0 && <span className={BADGE}>{formatBytes(group.size)}</span>}
             {group.delegate && (
               <Link to={transactionPath(group.delegate)} className="text-accent hover:text-accentSecondary">
@@ -51,6 +54,9 @@ export function InscriptionData({ script }: { script: string }) {
               </Link>
             )}
           </div>
+          {group.envelope && group.envelope.fields.length > 0 && (
+            <p className="text-textMuted font-mono text-[11px] break-all">{group.envelope.fields.join(' · ')}</p>
+          )}
           {group.json !== undefined && <pre className={BODY}>{JSON.stringify(group.json, null, 2)}</pre>}
           {group.text !== undefined && <pre className={BODY}>{group.text}</pre>}
         </div>

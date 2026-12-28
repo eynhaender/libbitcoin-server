@@ -18,6 +18,11 @@ const BRC20_SCRIPT =
   '20ae04a5ea7ba7cfef3c50233f5c7c3229a5b0c291b74ab35e35e510b938a13cdfac0063036f7264010320f097d90c64963216a1b9eb9360d42503d36a2f2518ab0df37f0cf0cc0d813935010118746578742f706c61696e3b636861727365743d7574662d3800337b2270223a226272632d3230222c226f70223a226d696e74222c227469636b223a226176736f72222c22616d74223a2231227d68';
 const CONTROL = 'c1ae04a5ea7ba7cfef3c50233f5c7c3229a5b0c291b74ab35e35e510b938a13cdf';
 
+// Mainnet tx 98f24e9cebb6299ce44f534ad749d7e7323614a46e43dc0bd022a99b07505323,
+// input 2: a MetaID envelope of an MRC-20 transfer.
+const METAID_SCRIPT =
+  '203d30bd9c45f028e0289dd041a3423f7770b92f3569eeab37ce33d71c9aeef443ac0063066d65746169640468696465122f66742f6d726332302f7472616e73666572013005312e302e30106170706c69636174696f6e2f6a736f6e4c665b7b22616d6f756e74223a2231303030222c22766f7574223a312c226964223a22386365353930393138613364343933363331616239643965336262633839653332326633646430383335346166383766393763303732313838313862373866346930227d5d68';
+
 const KEY = '20ae04a5ea7ba7cfef3c50233f5c7c3229a5b0c291b74ab35e35e510b938a13cdfac';
 const MARK = '0063036f7264';
 const ENDIF = '68';
@@ -55,6 +60,61 @@ test('ord__is_inscription__envelope__true', () => {
 
 test('ord__is_inscription__no_envelope__false', () => {
   expect(isInscription(KEY)).toBe(false);
+});
+
+test('ord__is_inscription__other_protocol_envelope__true', () => {
+  expect(isInscription(METAID_SCRIPT)).toBe(true);
+});
+
+test('ord__is_inscription__envelope_bytes_within_push__false', () => {
+  expect(isInscription(`${push(MARK)}ac`)).toBe(false);
+});
+
+test('ord__decode_inscriptions__envelope_bytes_within_push__none', () => {
+  expect(decodeInscriptions(`${push(MARK)}ac`)).toEqual([]);
+});
+
+test('ord__decode_inscriptions__metaid__protocol_fields_and_content_type', () => {
+  const [inscription] = decodeInscriptions(METAID_SCRIPT);
+  expect(inscription.envelope).toEqual({ protocol: 'metaid', fields: ['hide', '/ft/mrc20/transfer', '0', '1.0.0'] });
+  expect(inscription.contentType).toBe('application/json');
+  expect(inscription.length).toBe(102);
+});
+
+test('ord__decode_inscriptions__ord__no_envelope_fields', () => {
+  expect(decodeInscriptions(BRC20_SCRIPT)[0].envelope).toBeUndefined();
+});
+
+test('ord__decode_inscriptions__binary_pushes__hex_fields_without_protocol', () => {
+  const [inscription] = decodeInscriptions(`${KEY}0063${push('00ff')}00${ENDIF}`);
+  expect(inscription.envelope).toEqual({ protocol: undefined, fields: ['0x00ff', '(empty)'] });
+  expect(inscription.contentType).toBeUndefined();
+  expect(inscription.length).toBe(0);
+});
+
+test('ord__decode_inscriptions__long_binary_push__shortened_field', () => {
+  const [inscription] = decodeInscriptions(`${KEY}0063${push(hex('p'))}${push('ff'.repeat(33))}${ENDIF}`);
+  expect(inscription.envelope).toEqual({ protocol: 'p', fields: [`0x${'ff'.repeat(32)}…`] });
+});
+
+test('ord__group_inscriptions__metaid__json_with_envelope', () => {
+  expect(groupInscriptions(decodeInscriptions(METAID_SCRIPT))).toEqual([
+    {
+      contentType: 'application/json',
+      envelope: { protocol: 'metaid', fields: ['hide', '/ft/mrc20/transfer', '0', '1.0.0'] },
+      count: 1,
+      size: 102,
+      json: [{ amount: '1000', vout: 1, id: '8ce590918a3d493631ab9d9e3bbc89e322f3dd08354af87f97c07218818b78f4i0' }],
+    },
+  ]);
+});
+
+test('ord__group_inscriptions__ord_and_other_protocol__separate_groups', () => {
+  const script = envelope(TEXT_TYPE, push(hex('gm'))) + METAID_SCRIPT.slice(KEY.length);
+  expect(groupInscriptions(decodeInscriptions(script)).map((group) => group.envelope?.protocol ?? 'ord')).toEqual([
+    'ord',
+    'metaid',
+  ]);
 });
 
 test('ord__decode_inscriptions__brc20__content_type_and_length', () => {
