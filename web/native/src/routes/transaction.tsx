@@ -2,6 +2,7 @@ import { ErrorLine, ErrorPanel } from '@/components/error-notice';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
 import { RollupCard } from '@/components/rollup-card';
 import { ConfirmationAnalyzer } from '@/components/confirmation-analyzer';
+import { TransactionTags } from '@/components/tx-tags';
 import { CopyButton } from '@/components/copy-button';
 import { copyTextToClipboard } from '@/lib/utils/clipboard';
 import { StatusPill } from '@/components/status-pill';
@@ -292,6 +293,22 @@ export function TransactionPage() {
         />
         <InfoItem label="Version" value={tx?.version ?? '—'} />
         <InfoItem label="Locktime" value={tx?.locktime ?? '—'} />
+        <InfoItem
+          label="Features"
+          value={
+            tx ? (
+              <TransactionTags
+                tx={tx}
+                inputs={inputs}
+                spends={spendsQuery.data ?? []}
+                tip={tip}
+                updating={loadingTip || updatingHeader || updatingDetails}
+              />
+            ) : (
+              '—'
+            )
+          }
+        />
         {tx?.inputs[0]?.isCoinbase && (
           <InfoItem label="Miner" value={<MinerValue coinbase={tx} />} />
         )}

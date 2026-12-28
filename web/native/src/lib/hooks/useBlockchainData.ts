@@ -20,6 +20,7 @@ import {
   TransactionSummary,
   useBlockchainClient,
 } from '@/lib/api/client';
+import { parseTransaction, transactionClasses } from '@/lib/utils/tx-classes';
 
 type BlockchainQueryScope = {
   endpoint: string;
@@ -614,6 +615,21 @@ export function useTransactionSizes(txid: string, enabled = true) {
     queryKey: ['transaction', txid, 'sizes'],
     queryFn: (client) => client.getTransactionSizes(txid),
     enabled,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+// The classes of a tx, read from its own bytes: undefined where they do not
+// parse as one tx.
+export function useTransactionClasses(txid: string, enabled = true) {
+  return useBlockchainQuery({
+    queryKey: ['transaction', txid, 'classes'],
+    queryFn: async (client, { signal }) => {
+      const tx = parseTransaction(await client.getTransactionData(txid, signal));
+      return tx ? transactionClasses(tx) : null;
+    },
+    enabled: enabled && Boolean(txid.trim()),
     staleTime: Infinity,
     retry: false,
   });
