@@ -20,6 +20,7 @@ import {
   TransactionSummary,
   useBlockchainClient,
 } from '@/lib/api/client';
+import { decipherRunestone, type Etching, UNCOMMON_GOODS, UNCOMMON_GOODS_ID } from '@/lib/utils/ord';
 
 type BlockchainQueryScope = {
   endpoint: string;
@@ -534,6 +535,47 @@ export function useTransaction(txid: string, options?: { enabled?: boolean }) {
     queryFn: (client) => client.getTransaction(txid),
     enabled: options?.enabled ?? Boolean(txid.trim()),
     blockRefresh: 'while-unconfirmed',
+  });
+}
+
+/** A rune etched by a confirmed tx, where found. */
+export interface RuneEtching {
+  etching: Etching;
+  txid?: string;
+}
+
+// The etching of a rune id (block:tx), from the runestone of the tx at that
+// position of the confirmed block, null if that tx etches no rune.
+async function getRuneEtching(client: BlockchainClient, id: string): Promise<RuneEtching | null> {
+  if (id === UNCOMMON_GOODS_ID) return { etching: UNCOMMON_GOODS };
+  const [height, position] = id.split(':');
+  const txid = await client.getBlockTransactionHash({ chain: 'confirmed', id: height }, Number(position));
+  const tx = await client.getTransaction(txid);
+  const etching = tx.outputs
+    .map((output) => decipherRunestone(output.script?.mnemonic)?.etching)
+    .find((value) => value !== undefined);
+  return etching ? { etching, txid } : null;
+}
+
+// The etchings of rune ids, by id, of those read and found.
+export function useRuneEtchings(ids: readonly string[], enabled: boolean) {
+  const client = useBlockchainClient();
+  return useQueries({
+    queries: ids.map((id) => ({
+      ...scopedQuery(client, {
+        queryKey: ['rune', id],
+        queryFn: (current) => getRuneEtching(current, id),
+        staleTime: Infinity,
+      }),
+      enabled,
+      retry: false,
+    })),
+    combine: (results) => ({
+      etchings: new Map(
+        results.flatMap((result, index) => (result.data ? [[ids[index], result.data] as const] : []))
+      ),
+      pending: results.some((result) => result.isPending && result.fetchStatus !== 'idle'),
+    }),
   });
 }
 
