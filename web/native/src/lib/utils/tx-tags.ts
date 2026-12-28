@@ -16,7 +16,7 @@ const DETAILS: Partial<Record<TxClassKey, string>> = {
   p2ms: 'Pays to or spends a bare multisig script.',
   opReturn: 'Has an OP_RETURN output, which carries data and can never be spent.',
   fakePubkey: 'A P2PK or bare multisig output holds a key that is not a public key: data posing as a key, its coins unspendable.',
-  inscription: 'Reveals an ordinals inscription: an OP_FALSE OP_IF envelope in a tapscript.',
+  inscription: 'Reveals an inscription: an OP_FALSE OP_IF envelope in a tapscript, of ordinals or another protocol such as MetaID.',
   fakeScripthash: 'Data in a run of P2WSH outputs posing as script hashes (OLGA), their coins unspendable.',
   annex: 'A taproot input carries an annex, a witness field reserved for future rules.',
   consolidation: 'Five or more inputs per output, as when a wallet merges its coins.',
