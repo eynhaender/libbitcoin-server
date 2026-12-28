@@ -1,6 +1,6 @@
 import { formatInteger } from '@/lib/format';
 
-const UNITS = ['H/s', 'kH/s', 'MH/s', 'GH/s', 'TH/s', 'PH/s', 'EH/s'];
+const UNITS = ['H/s', 'kH/s', 'MH/s', 'GH/s', 'TH/s', 'PH/s', 'EH/s', 'ZH/s'];
 
 export function formatHashrate(rate: number): string {
   if (!(rate > 0)) return '0 H/s';
