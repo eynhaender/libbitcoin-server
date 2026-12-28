@@ -42,9 +42,13 @@ export function TransactionTags({
     '—'
   ) : (
     <ul className="flex flex-wrap gap-1.5">
-      {tags.map((tag) => (
-        <li key={tag} className="border-accent/40 bg-accentSecondary/10 text-accent rounded border px-1.5 py-0.5 text-xs font-medium">
-          {tag}
+      {tags.map(({ label, detail }) => (
+        <li
+          key={label}
+          title={detail}
+          className="border-accent/40 bg-accentSecondary/10 text-accent cursor-help rounded border px-1.5 py-0.5 text-xs font-medium"
+        >
+          {label}
         </li>
       ))}
     </ul>
