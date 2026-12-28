@@ -73,14 +73,15 @@ function PoolPosition({ position }: { position: NonNullable<ReturnType<typeof po
   );
 }
 
-export function ConfirmationAnalyzer({
-  tx,
-  inputs,
-  loadingInputs,
-  updating,
-  tip,
-  onRetryTip,
-}: Props) {
+// The unconfirmed ancestors of a pool tx, read once the tx is current, as
+// shared by the analyzer and the tags of the tx page.
+export function useConfirmationAncestors(
+  tx: TransactionSummary,
+  inputs: TransactionInput[] | undefined,
+  tip: BlockSummary | undefined,
+  updating: boolean,
+  enabled = true
+) {
   const client = useBlockchainClient();
   const endpoint = client.metadata.endpoint ?? globalThis.location.origin;
   const root = confirmationRoot(tx, inputs);
@@ -89,10 +90,22 @@ export function ConfirmationAnalyzer({
   const ancestors = useQuery({
     queryKey: [endpoint, 'confirmation', 'ancestors', tip?.hash, root],
     queryFn: ({ signal }) => analyzeAncestors(endpoint, root, signal),
-    enabled: ready,
+    enabled: enabled && ready,
     retry: false,
     staleTime: 0,
   });
+  return { endpoint, root, ready, ancestors };
+}
+
+export function ConfirmationAnalyzer({
+  tx,
+  inputs,
+  loadingInputs,
+  updating,
+  tip,
+  onRetryTip,
+}: Props) {
+  const { endpoint, root, ready, ancestors } = useConfirmationAncestors(tx, inputs, tip, updating);
   const spenders = useQuery({
     queryKey: [endpoint, 'confirmation', 'spenders', tip?.hash, root],
     queryFn: ({ signal }) => analyzeSpenders(endpoint, root, signal),
