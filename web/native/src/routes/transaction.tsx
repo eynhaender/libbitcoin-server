@@ -34,6 +34,8 @@ import {
   satsToBtc,
 } from '@/lib/utils/format';
 import { isNullData } from '@/lib/utils/script';
+import { isInscription, runestonePayload, tapscript } from '@/lib/utils/ord';
+import { InscriptionData, OrdBadge, RunestoneData } from '@/components/ord-data';
 import { FitHash } from '@/components/fit-hash';
 import { MinerValue } from '@/components/miner-value';
 import { SaveBookmarkButton } from '@/components/save-bookmark';
@@ -439,6 +441,8 @@ function TransactionInputRow({
 }) {
   const key = inputKey(input);
   const { params: networkParams } = useNetwork();
+  const script = tapscript(input.witness);
+  const [inscriptionShown, setInscriptionShown] = useState(false);
   const icons = (
     <span className="ml-auto flex items-center gap-2 text-xs">
       <SaveBookmarkButton target={{ kind: 'input', txid, index: input.index }} compact />
@@ -484,11 +488,21 @@ function TransactionInputRow({
             'Unknown address'
           )}
         </p>
+        {script && isInscription(script) && (
+          <OrdBadge
+            label="Inscription"
+            shown={inscriptionShown}
+            onToggle={() => {
+              setInscriptionShown(!inscriptionShown);
+            }}
+          />
+        )}
         {typeof input.valueSats === 'number' && (
           <p className="text-textPrimary shrink-0 font-medium">{formatSats(input.valueSats)}</p>
         )}
         {input.isCoinbase && icons}
       </div>
+      {script && inscriptionShown && <InscriptionData script={script} />}
       {!input.isCoinbase && (
         <div className="text-textMuted mt-1 flex flex-wrap items-center gap-3 text-xs">
           <span data-fit className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">
@@ -571,6 +585,8 @@ function TransactionOutputRow({
 }) {
   const { params: networkParams } = useNetwork();
   const unspendable = isNullData(output.script?.mnemonic);
+  const runestone = runestonePayload(output.script?.mnemonic) !== undefined;
+  const [runestoneShown, setRunestoneShown] = useState(false);
   const confirmedSpender = spenders?.find((spender) => spender.height !== null);
   const pendingSpenders = spenders
     ? spenders.filter((spender) => spender.height === null)
@@ -602,8 +618,18 @@ function TransactionOutputRow({
             'Unknown address'
           )}
         </p>
+        {runestone && (
+          <OrdBadge
+            label="Runestone"
+            shown={runestoneShown}
+            onToggle={() => {
+              setRunestoneShown(!runestoneShown);
+            }}
+          />
+        )}
         <p className="text-textPrimary shrink-0 font-medium">{formatSats(output.valueSats)}</p>
       </div>
+      {runestoneShown && <RunestoneData mnemonic={output.script?.mnemonic} />}
       <div className="text-textMuted mt-1 flex flex-wrap items-center gap-3 text-xs">
         <span data-fit aria-live="polite" className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">
           {confirmedSpender ? (
