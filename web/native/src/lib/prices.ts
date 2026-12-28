@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { formatTimestamp } from '@/lib/utils/format';
 import { coinUnit } from '@/lib/wallet';
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'CHF', 'AUD', 'JPY'] as const;
@@ -23,6 +24,10 @@ export interface Price {
   /** Unix seconds at which the sources were requested. */
   time: number;
   sources: string[];
+  /** The price each of the sources answered with, in their order. */
+  quotes: number[];
+  /** The sources asked that gave no price. */
+  missing: string[];
 }
 
 export const PRICE_REFRESH_MS = 5 * 60 * 1000;
@@ -123,8 +128,12 @@ export async function requestPrice(
   const asked = priceSources(coin, currency, sources);
   const answers = await Promise.all(asked.map((source) => requestSource(source, coin, currency, request)));
   const answered = asked.filter((_, index) => answers[index] !== undefined);
-  const price = median(answers.filter((answer) => answer !== undefined));
-  return price === undefined ? null : { coin, currency, price, time, sources: answered.map((source) => source.name) };
+  const quotes = answers.filter((answer) => answer !== undefined);
+  const price = median(quotes);
+  const missing = asked.filter((_, index) => answers[index] === undefined).map((source) => source.name);
+  return price === undefined
+    ? null
+    : { coin, currency, price, time, sources: answered.map((source) => source.name), quotes, missing };
 }
 
 /** An amount of satoshis at the price, in the format of its currency. */
@@ -136,6 +145,26 @@ export function formatFiat(satoshis: number, price: Price): string {
 /** The price of one coin, in the format of its currency. */
 export function formatPrice(price: Price): string {
   return formatFiat(SATOSHIS_PER_COIN, price);
+}
+
+// The sources are asked by the browser, so each sees its network address.
+const REQUESTER = 'Requested by this browser, not by the node.';
+
+/** Each source of a price and its answer, as the title of the price itself. */
+export function priceSourcesTitle(price: Price): string {
+  const at = (quote: number) => formatPrice({ ...price, price: quote });
+  return [
+    `${price.coin} in ${price.currency}, the median of ${String(price.sources.length)} at ${formatTimestamp(price.time)}:`,
+    ...price.sources.map((source, index) => `${source}: ${at(price.quotes[index])}`),
+    ...price.missing.map((source) => `${source}: no answer`),
+    REQUESTER,
+  ].join('\n');
+}
+
+/** The sources of a price none of which answered, as of a time in seconds. */
+export function priceFailureTitle(coin: PricedCoin, currency: Currency, time: number): string {
+  const names = priceSources(coin, currency).map((source) => source.name);
+  return [`No answer from ${names.join(', ')} at ${formatTimestamp(time)}.`, REQUESTER].join('\n');
 }
 
 /** The currency prices are shown in, null where they are off. */

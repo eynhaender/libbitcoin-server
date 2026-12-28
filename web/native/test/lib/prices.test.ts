@@ -6,7 +6,9 @@ import {
   formatPrice,
   median,
   parseCurrency,
+  priceFailureTitle,
   pricedCoin,
+  priceSourcesTitle,
   priceSources,
   requestPrice,
   type Price,
@@ -27,7 +29,7 @@ const BLOCKCHAIN = { EUR: { '15m': 46056.7, last: 46056.7, symbol: 'EUR' }, USD:
 
 const answer = (body: unknown, ok = true) => Promise.resolve({ ok, json: () => Promise.resolve(body) } as Response);
 
-const price: Price = { coin: 'BTC', currency: 'USD', price: 50000, time: 1798408811, sources: ['Kraken'] };
+const price: Price = { coin: 'BTC', currency: 'USD', price: 50000, time: 1798408811, sources: ['Kraken'], quotes: [50000], missing: [] };
 
 describe('price sources', () => {
   it('reads the last price of each source', () => {
@@ -112,6 +114,8 @@ describe('requested price', () => {
     const result = await requestPrice('BTC', 'EUR', request);
     expect(result?.price).toBe((46563 + 46566.5) / 2);
     expect(result?.sources).toEqual(['Kraken', 'Coinbase', 'Bitvavo', 'Blockchain.com']);
+    expect(result?.quotes.length).toBe(4);
+    expect(result?.missing).toEqual([]);
     expect(result?.coin).toBe('BTC');
     expect(result?.currency).toBe('EUR');
   });
@@ -127,6 +131,8 @@ describe('requested price', () => {
     const result = await requestPrice('BTC', 'EUR', failing);
     expect(result?.price).toBe(46056.7);
     expect(result?.sources).toEqual(['Blockchain.com']);
+    expect(result?.quotes).toEqual([46056.7]);
+    expect(result?.missing).toEqual(['Kraken', 'Coinbase', 'Bitvavo']);
   });
 
   it('is none where no source answers', async () => {
@@ -166,5 +172,34 @@ describe('price currency', () => {
     expect(parseCurrency('XAU')).toBeNull();
     expect(parseCurrency(null)).toBeNull();
     expect(parseCurrency('')).toBeNull();
+  });
+});
+
+describe('price titles', () => {
+  const two: Price = {
+    coin: 'BTC',
+    currency: 'USD',
+    price: 50050,
+    time: 1798408811,
+    sources: ['Kraken', 'Coinbase'],
+    quotes: [50000, 50100],
+    missing: ['Gemini'],
+  };
+
+  it('lists each source with its answer, and those without one', () => {
+    const lines = priceSourcesTitle(two).split('\n');
+    expect(lines[0]).toMatch(/^BTC in USD, the median of 2 at /u);
+    expect(lines.slice(1, 4)).toEqual([
+      `Kraken: ${formatPrice({ ...two, price: 50000 })}`,
+      `Coinbase: ${formatPrice({ ...two, price: 50100 })}`,
+      'Gemini: no answer',
+    ]);
+    expect(lines.at(-1)).toBe('Requested by this browser, not by the node.');
+  });
+
+  it('names every source of the pair where none answered', () => {
+    const lines = priceFailureTitle('BTC', 'USD', 1798408811).split('\n');
+    expect(lines[0]).toMatch(/^No answer from Kraken, Coinbase, Gemini, Blockchain\.com at /u);
+    expect(lines.at(-1)).toBe('Requested by this browser, not by the node.');
   });
 });
