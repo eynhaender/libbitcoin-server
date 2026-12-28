@@ -79,6 +79,12 @@ const nativeHeaderSchema = z.object({
 
 export type NativeHeader = z.infer<typeof nativeHeaderSchema>;
 
+const nativeWorkHeaderSchema = nativeHeaderSchema.extend({
+  bits: z.number().int().nonnegative().max(0xffff_ffff),
+});
+
+export type NativeWorkHeader = z.infer<typeof nativeWorkHeaderSchema>;
+
 const nativeTopSchema = z.object({
   hash: hashSchema,
   height: z.number().int().nonnegative(),
@@ -202,6 +208,16 @@ export async function fetchNativeSnapshot(
 // The candidate header at the given height, compared against the confirmed top.
 export function nativeBranchPath(height: number): string {
   return `/v1/block/candidate/${String(height)}/header?format=json`;
+}
+
+// The confirmed header at the given height, with its compact target.
+export async function fetchNativeWorkHeader(
+  baseUrl: string,
+  height: number,
+  signal?: AbortSignal
+): Promise<NativeWorkHeader> {
+  const path = `/v1/block/confirmed/${String(height)}/header?format=json`;
+  return nativeWorkHeaderSchema.parse(await fetchJson(baseUrl, path, signal));
 }
 
 export async function fetchNativeFees(

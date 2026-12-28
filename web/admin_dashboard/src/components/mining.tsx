@@ -5,6 +5,7 @@ import { FitHash } from '@/components/fit-hash';
 import { MetricIcon } from '@/components/metric-item';
 import { FleetChart, PinIcon, bandColor } from '@/components/fleet-chart';
 import { HEIGHT, HashrateChart } from '@/components/hashrate-chart';
+import { NetworkHashrate } from '@/components/network-hashrate';
 import {
   FLEET,
   FLEET_COLORS,
@@ -34,11 +35,13 @@ import {
 const DAY = 86_400_000;
 
 // The hashrate of the fleet or of the chosen rig, its rigs by service, the
-// blocks they found and their recent shares.
-export function Mining({ metrics, explorer, error }: {
+// blocks they found and their recent shares, and the hashrate of the network.
+export function Mining({ metrics, explorer, error, native, top }: {
   metrics: Pick<WorkerMetricsStore, 'subscribeMining' | 'getMining'>;
   explorer?: string;
   error?: string | null;
+  native: string;
+  top?: number;
 }) {
   const mining = useSyncExternalStore(metrics.subscribeMining, metrics.getMining, metrics.getMining);
   const [chosen, setChosen] = useState<string>(FLEET);
@@ -223,6 +226,8 @@ export function Mining({ metrics, explorer, error }: {
           </div>
         </>
       )}
+
+      <NetworkHashrate endpoint={native} top={top} />
     </div>
   );
 }

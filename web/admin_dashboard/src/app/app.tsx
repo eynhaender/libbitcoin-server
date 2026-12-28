@@ -270,7 +270,15 @@ export function App() {
             }}
           />
         )}
-        {view === 'mining' && <Mining metrics={metrics} explorer={served} error={adminStatus.error} />}
+        {view === 'mining' && (
+          <Mining
+            metrics={metrics}
+            explorer={served}
+            error={adminStatus.error}
+            native={endpoints.nativeUrl}
+            top={native.tops?.confirmed.height}
+          />
+        )}
         {view === 'metrics' && <Metrics metrics={metrics} />}
       </main>
 
