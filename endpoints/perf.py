@@ -20,8 +20,10 @@ Two phases:
 latency     each query alone, on one persistent connection per interface,
             in interleaved rounds (round robin over all queries), so drift
             of the host spreads over all queries instead of a few.
-throughput  per interface, concurrent clients cycle its light and medium
-            queries for a fixed time: requests per second and latency.
+throughput  per interface, concurrent clients cycle its light queries for
+            a fixed time: requests per second and latency. Queries that scan
+            the tx pool are left out: their cost follows the pool, not the
+            build, so they would make two runs incomparable.
 
 With --bs-pid (the suite runs on the node's host) each query also records the
 node's CPU time per request, from /proc, less the idle rate measured first.
@@ -322,6 +324,7 @@ class Query:
     tier: str
     run: Callable[[object], int]
     volatile: bool = False
+    pool: bool = False
 
     @property
     def key(self) -> str:
@@ -351,8 +354,8 @@ def queries(fixed: Fixed) -> List[Query]:
     small_e, medium_e, heavy_e = small_n, medium_n, heavy_n
     items: List[Query] = []
 
-    def add(service, name, tier, run, volatile=False):
-        items.append(Query(service, name, tier, run, volatile))
+    def add(service, name, tier, run, volatile=False, pool=False):
+        items.append(Query(service, name, tier, run, volatile, pool))
 
     # native
     def native(name, tier, path, volatile=False, fmt="json"):
@@ -389,8 +392,9 @@ def queries(fixed: Fixed) -> List[Query]:
            f"/v1/address/{heavy_n}/balance")
 
     # esplora
-    def esplora(name, tier, path, volatile=False):
-        add("esplora", name, tier, lambda c, p=path: c.get(p), volatile)
+    def esplora(name, tier, path, volatile=False, pool=False):
+        add("esplora", name, tier, lambda c, p=path: c.get(p), volatile,
+            pool)
 
     esplora("tip_height", "light", "/blocks/tip/height", volatile=True)
     esplora("block_height", "light", f"/block-height/{big}")
@@ -413,7 +417,7 @@ def queries(fixed: Fixed) -> List[Query]:
             f"/address/{MEDIUM_ADDRESS}/utxo")
     esplora("address_heavy", "heavy", f"/address/{HEAVY_ADDRESS}")
     esplora("fee_estimates", "light", "/fee-estimates", volatile=True)
-    esplora("mempool", "light", "/mempool", volatile=True)
+    esplora("mempool", "light", "/mempool", volatile=True, pool=True)
 
     # bitcoind JSON-RPC
     def rpc(name, tier, method, params, volatile=False):
@@ -468,9 +472,10 @@ def queries(fixed: Fixed) -> List[Query]:
 
     # electrum and sparrow (sparrow serves the electrum methods too)
     for service in ("electrum", "sparrow"):
-        def ecall(name, tier, method, params, volatile=False, s=service):
+        def ecall(name, tier, method, params, volatile=False, pool=False,
+                  s=service):
             add(s, name, tier,
-                lambda c, m=method, p=params: c.size(m, p), volatile)
+                lambda c, m=method, p=params: c.size(m, p), volatile, pool)
 
         ecall("server.ping", "light", "server.ping", [])
         ecall("block.header", "light", "blockchain.block.header", [big])
@@ -502,7 +507,7 @@ def queries(fixed: Fixed) -> List[Query]:
         ecall("estimatefee", "light", "blockchain.estimatefee", [6],
               volatile=True)
         ecall("fee_histogram", "light", "mempool.get_fee_histogram", [],
-              volatile=True)
+              volatile=True, pool=True)
 
     # cold: every sample reads a different random historical block, which
     # the page cache is unlikely to hold; samples are in ms per MB.
@@ -882,7 +887,7 @@ def throughput_phase(args, catalog: List[Query], cpu: NodeCpu,
                 if s not in ("stratum_v1", "admin")]
     for service in services:
         mix = [q for q in catalog if q.service == service
-               and q.tier == "light" and q.key not in dead]
+               and q.tier == "light" and not q.pool and q.key not in dead]
         if not mix:
             continue
         stop = threading.Event()
@@ -1189,6 +1194,9 @@ def command_compare(args) -> int:
             b = [run.get("throughput", {}).get(service) for run in news]
             if not all(a) or not all(b):
                 print(f"{service:14} not in every run")
+                continue
+            if len({tuple(e.get("queries", [])) for e in a + b}) > 1:
+                print(f"{service:14} queries differ between runs")
                 continue
             rates = [[e["rate"] for e in side] for side in (a, b)]
             change = statistics.median(rates[1]) / \

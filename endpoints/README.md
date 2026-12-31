@@ -931,7 +931,7 @@ configuration. `--bs-pid` adds the node's CPU time per request (from
 |---|---|
 | latency | every query alone on one keep-alive connection per service, `--iterations` samples (default 60) in `--rounds` interleaved rounds after `--warmup` passes; the first warm-up request of each query is kept as its first request |
 | cold | `--cold` blocks (default 20) per cold query, interleaved across services, from a `--seed` (default: the time) |
-| throughput | per service, `--concurrency` clients (default 8) cycle its light queries for `--duration` seconds (default 20): requests per second, latency, CPU per request |
+| throughput | per service, `--concurrency` clients (default 8) cycle its light queries, less those that scan the tx pool, for `--duration` seconds (default 20): requests per second, latency, CPU per request |
 
 The runs of one build differ from each other by more than the samples within
 a run do (by up to 20%, on brunella, for some queries), so `compare` takes
@@ -944,6 +944,7 @@ runs flagged at most one of 82 queries. `compare BASE NEW` with one run per
 side works too, but then the noise between runs is not excluded. The CPU
 change is shown, not judged: the node's background work makes it noisy.
 Queries marked `~` follow the top or the tx pool and are not judged.
+A service whose runs cycled different queries is not judged either.
 `--fail-on-regression` exits 1 when a query got slower, failed, or a
 service's throughput dropped.
 
@@ -960,7 +961,7 @@ the noise of the host.
 
 ---|---|
 | latency | every query alone on one keep-alive connection per service, `--iterations` samples (default 60) in `--rounds` interleaved rounds after `--warmup` passes |
-| throughput | per service, `--concurrency` clients (default 8) cycle its light queries for `--duration` seconds (default 20): requests per second, latency, CPU per request |
+| throughput | per service, `--concurrency` clients (default 8) cycle its light queries, less those that scan the tx pool, for `--duration` seconds (default 20): requests per second, latency, CPU per request |
 
 `compare` reports the change of each query's median, the Mann-Whitney
 p-value of the two sample sets, and the change of CPU per request. A query
